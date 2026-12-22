@@ -17,9 +17,10 @@ async function main() {
   };
   const tok = await step("POST /auth/token", () => getAccessToken(true), (t) => `эрх: ${t.scopes.join(", ") || "—"}`);
   if (tok) {
-    for (const s of ["company:read", "employee:read", "attendance:read", "notification:send"]) console.log(`     ${tok.scopes.includes(s) ? "✓" : "✗"} ${s}`);
+    for (const s of ["employee:read", "attendance:read", "notification:send"]) console.log(`     ${tok.scopes.includes(s) ? "✓" : "✗"} ${s}`);
+    console.log(`     ${tok.scopes.includes("company:read") ? "✓" : "–"} company:read (заавал биш)`);
   }
-  await step("GET /company", () => fetchCompany(), (c) => `байгууллага: ${c.name ?? "?"}`);
+  if (tok?.scopes.includes("company:read")) await step("GET /company", () => fetchCompany(), (c) => `байгууллага: ${c.name ?? "?"}`);
   await step("GET /employees", () => fetchEmployees(), (r) => `${r.workers.length} идэвхтэй ажилтан, ${r.invalid} буруу бичлэг`);
 }
 main().then(() => process.exit(0));

@@ -55,6 +55,15 @@ describe("Timely API нэвтрэлт", () => {
     await expect(fetchEmployees()).rejects.toThrow();
   });
 
+  it("company:read заавал биш: байхгүй бол дутуу гэж үзэхгүй, /company дуудахгүй", async () => {
+    setLiveTimely();
+    const calls = mockFetch((url) => (url.endsWith("/auth/token") ? tokenOk(["employee:read", "attendance:read", "notification:send"]) : json(500, {})));
+    const t = await testConnection();
+    expect(t.ok).toBe(true);
+    expect(t.missingScopes).toEqual([]);
+    expect(calls.some((c) => c.url.endsWith("/company"))).toBe(false);
+  });
+
   it("холболтын шалгалт дутуу эрхийг (notification:send) харуулна", async () => {
     setLiveTimely();
     mockFetch((url) => (url.endsWith("/auth/token") ? tokenOk(["company:read", "employee:read"]) : json(200, { success: true, showMessage: true, message: "ok", result: { id: 1, name: "Mixel" } })));

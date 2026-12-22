@@ -4,7 +4,7 @@ import { timelyEnv } from "@/server/env";
 import { getAllowlist, getSettings, intSetting, jsonList, NOTIFY_TEST_LIMIT } from "@/server/settings";
 import { pickerPeople } from "@/server/directory";
 import { syncAllowed } from "@/server/timely/sync";
-import { grantedScopes, isMock, notificationsLive, REQUEST_AUTOMATION_GAPS, REQUIRED_SCOPES, SCOPE_PURPOSE, type AttendanceCheck } from "@/server/timely/service";
+import { grantedScopes, isMock, notificationsLive, REQUEST_AUTOMATION_GAPS, REQUIRED_SCOPES, ALL_SCOPES, OPTIONAL_SCOPES, SCOPE_PURPOSE, type AttendanceCheck } from "@/server/timely/service";
 import { attendancePreconditions, nextRuleRun, parseWeekdays, type AttendanceSummary, type RuleConfig } from "@/server/automation/attendance";
 import {
   activateNotificationsAction,
@@ -163,7 +163,7 @@ export default async function TimelyPage() {
             <Row label="Холболтын төлөв">
               {mock ? <Badge variant="warning">Туршилт (MOCK)</Badge> : !checked ? <Badge>Шалгаагүй</Badge> : s["timely.lastApiErrorAt"] && s["timely.lastApiErrorAt"] > (s["timely.lastApiSuccessAt"] || "") ? <Badge variant="destructive">Алдаатай</Badge> : <Badge variant="success">Холбогдсон</Badge>}
             </Row>
-            <Row label="Байгууллага">{s["timely.companyName"] || "—"}</Row>
+            {s["timely.companyName"] && <Row label="Байгууллага">{s["timely.companyName"]}</Row>}
             <Row label="Орчны тохиргоо">
               <span className="flex flex-wrap gap-1 sm:justify-end">
                 <Badge variant={env.apiKey ? "success" : "outline"}>API түлхүүр {env.apiKey ? "тохируулсан" : "алга"}</Badge>
@@ -198,15 +198,16 @@ export default async function TimelyPage() {
         <section>
           <SectionTitle>Түлхүүрийн эрх (scope)</SectionTitle>
           <Card className="divide-y divide-border px-4">
-            {REQUIRED_SCOPES.map((sc) => {
+            {ALL_SCOPES.map((sc) => {
               const has = scopes.includes(sc);
+              const optional = (OPTIONAL_SCOPES as readonly string[]).includes(sc);
               return (
                 <div key={sc} className="flex items-start justify-between gap-3 py-3">
                   <span className="min-w-0">
                     <span className="block font-mono text-sm">{sc}</span>
                     <span className="block text-sm text-muted-foreground">{SCOPE_PURPOSE[sc]}</span>
                   </span>
-                  {!checked ? <Badge>Шалгаагүй</Badge> : has ? <Badge variant="success">Байгаа</Badge> : <Badge variant="destructive">Алга</Badge>}
+                  {!checked ? <Badge>Шалгаагүй</Badge> : has ? <Badge variant="success">Байгаа</Badge> : optional ? <Badge variant="outline">Заавал биш</Badge> : <Badge variant="destructive">Алга</Badge>}
                 </div>
               );
             })}

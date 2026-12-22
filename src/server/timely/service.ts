@@ -51,11 +51,14 @@ export async function notificationsLive(): Promise<boolean> {
   return (await getSettings())["timely.notificationsActivated"] === "true";
 }
 
-export const REQUIRED_SCOPES = ["company:read", "employee:read", "attendance:read", "notification:send"] as const;
-export type Scope = (typeof REQUIRED_SCOPES)[number];
+/** Scopes the app needs. company:read only shows the company name, so it is optional. */
+export const REQUIRED_SCOPES = ["employee:read", "attendance:read", "notification:send"] as const;
+export const OPTIONAL_SCOPES = ["company:read"] as const;
+export const ALL_SCOPES = [...REQUIRED_SCOPES, ...OPTIONAL_SCOPES] as const;
+export type Scope = (typeof ALL_SCOPES)[number];
 
 export const SCOPE_PURPOSE: Record<Scope, string> = {
-  "company:read": "Байгууллагын нэр шалгах",
+  "company:read": "Байгууллагын нэрийг харуулах (заавал биш)",
   "employee:read": "Ажилтны мэдээлэл шинэчлэх (синк)",
   "attendance:read": "Ирц шалгаж цаг бүртгэлийн сануулга илгээх",
   "notification:send": "Timely апп руу мэдэгдэл илгээх",
@@ -63,7 +66,7 @@ export const SCOPE_PURPOSE: Record<Scope, string> = {
 
 /** Scopes granted to the key, as last reported by POST /auth/token (mock: all). */
 export async function grantedScopes(): Promise<string[]> {
-  if (isMock()) return [...REQUIRED_SCOPES];
+  if (isMock()) return [...ALL_SCOPES];
   const s = (await getSettings())["timely.scopes"];
   return s ? s.split(",").filter(Boolean) : [];
 }
@@ -85,7 +88,7 @@ export type ConnectionTest = {
 export async function testConnection(): Promise<ConnectionTest> {
   if (isMock()) {
     const c = await mockTimely.company();
-    return { ok: true, mode: "mock", companyName: c.name, scopes: [...REQUIRED_SCOPES], missingScopes: [], message: "Туршилтын (mock) горим: жинхэнэ Timely-д холбогдоогүй." };
+    return { ok: true, mode: "mock", companyName: c.name, scopes: [...ALL_SCOPES], missingScopes: [], message: "Туршилтын (mock) горим: жинхэнэ Timely-д холбогдоогүй." };
   }
   try {
     clearTimelyTokenCache();
