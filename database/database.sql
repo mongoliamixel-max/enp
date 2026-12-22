@@ -1,0 +1,590 @@
+-- =====================================================================
+-- Mixel To-Do — MySQL / MariaDB өгөгдлийн сангийн анхны бүтэц
+-- Үүсгэсэн: npm run db:sql  (prisma/migrations-аас автоматаар)
+--
+-- ХЭРЭГЛЭХ:
+--   1. cPanel → MySQL Database Wizard: шинэ өгөгдлийн сан ба хэрэглэгч үүсгэнэ.
+--   2. phpMyAdmin → тухайн (ХООСОН) сангаа сонгоно → Import → энэ файл.
+--   3. .env дотор DATABASE_URL-ийг тохируулна.
+--
+-- Энэ файлд: хүснэгт, индекс, гадаад түлхүүр, үүргүүд (roles) ба
+-- ИДЭВХГҮЙ автоматжуулалтын тохиргоо л байна. Ажилтан, нууц үг, API
+-- түлхүүр, байгууллагын мэдээлэл БАЙХГҮЙ.
+-- CREATE DATABASE / CREATE USER / DROP комманд агуулаагүй.
+-- Шаардлага: MySQL 8.0+ эсвэл MariaDB 10.6+, utf8mb4, InnoDB.
+-- =====================================================================
+
+SET NAMES utf8mb4;
+SET time_zone = '+00:00';
+
+-- ---------------------------------------------------------------------
+-- Migration: 20261222120000_mysql_baseline
+-- ---------------------------------------------------------------------
+-- CreateTable
+CREATE TABLE `departments` (
+    `id` VARCHAR(191) NOT NULL,
+    `name` VARCHAR(191) NOT NULL,
+    `code` VARCHAR(191) NOT NULL,
+    `timelyDivisionId` INTEGER NULL,
+    `isActive` BOOLEAN NOT NULL DEFAULT true,
+    `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+
+    UNIQUE INDEX `departments_name_key`(`name`),
+    UNIQUE INDEX `departments_code_key`(`code`),
+    UNIQUE INDEX `departments_timelyDivisionId_key`(`timelyDivisionId`),
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- CreateTable
+CREATE TABLE `roles` (
+    `id` VARCHAR(191) NOT NULL,
+    `code` VARCHAR(191) NOT NULL,
+    `name` VARCHAR(191) NOT NULL,
+
+    UNIQUE INDEX `roles_code_key`(`code`),
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- CreateTable
+CREATE TABLE `employee_roles` (
+    `employeeId` VARCHAR(191) NOT NULL,
+    `roleId` VARCHAR(191) NOT NULL,
+    `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+
+    INDEX `employee_roles_roleId_idx`(`roleId`),
+    PRIMARY KEY (`employeeId`, `roleId`)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- CreateTable
+CREATE TABLE `manager_scopes` (
+    `employeeId` VARCHAR(191) NOT NULL,
+    `departmentId` VARCHAR(191) NOT NULL,
+    `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+
+    INDEX `manager_scopes_departmentId_idx`(`departmentId`),
+    PRIMARY KEY (`employeeId`, `departmentId`)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- CreateTable
+CREATE TABLE `employees` (
+    `id` VARCHAR(191) NOT NULL,
+    `employeeCode` VARCHAR(191) NOT NULL,
+    `fullName` VARCHAR(191) NOT NULL,
+    `firstName` VARCHAR(191) NULL,
+    `lastName` VARCHAR(191) NULL,
+    `phone` VARCHAR(191) NULL,
+    `email` VARCHAR(191) NULL,
+    `loginName` VARCHAR(191) NULL,
+    `departmentId` VARCHAR(191) NULL,
+    `position` VARCHAR(191) NULL,
+    `managerId` VARCHAR(191) NULL,
+    `employmentStatus` VARCHAR(191) NOT NULL DEFAULT 'ACTIVE',
+    `dataSource` VARCHAR(191) NOT NULL DEFAULT 'MANUAL',
+    `timelyEmployeeId` VARCHAR(191) NULL,
+    `timelyStatusLabel` VARCHAR(191) NULL,
+    `timelyLastSeenAt` DATETIME(3) NULL,
+    `timelyMissingCount` INTEGER NOT NULL DEFAULT 0,
+    `timelySyncedAt` DATETIME(3) NULL,
+    `isActive` BOOLEAN NOT NULL DEFAULT true,
+    `accessSuspended` BOOLEAN NOT NULL DEFAULT false,
+    `passwordHash` VARCHAR(191) NULL,
+    `activatedAt` DATETIME(3) NULL,
+    `failedLoginCount` INTEGER NOT NULL DEFAULT 0,
+    `lockedUntil` DATETIME(3) NULL,
+    `lastActivityAt` DATETIME(3) NULL,
+    `deactivatedAt` DATETIME(3) NULL,
+    `deactivationReason` VARCHAR(255) NULL,
+    `assignable` BOOLEAN NOT NULL DEFAULT true,
+    `notificationsEnabled` BOOLEAN NOT NULL DEFAULT true,
+    `isTestParticipant` BOOLEAN NOT NULL DEFAULT false,
+    `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `updatedAt` DATETIME(3) NOT NULL,
+
+    UNIQUE INDEX `employees_employeeCode_key`(`employeeCode`),
+    UNIQUE INDEX `employees_email_key`(`email`),
+    UNIQUE INDEX `employees_loginName_key`(`loginName`),
+    UNIQUE INDEX `employees_timelyEmployeeId_key`(`timelyEmployeeId`),
+    INDEX `employees_departmentId_idx`(`departmentId`),
+    INDEX `employees_isActive_employmentStatus_idx`(`isActive`, `employmentStatus`),
+    INDEX `employees_managerId_idx`(`managerId`),
+    INDEX `employees_fullName_idx`(`fullName`),
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- CreateTable
+CREATE TABLE `sessions` (
+    `id` VARCHAR(191) NOT NULL,
+    `tokenHash` VARCHAR(191) NOT NULL,
+    `employeeId` VARCHAR(191) NOT NULL,
+    `expiresAt` DATETIME(3) NOT NULL,
+    `lastSeenAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `userAgent` VARCHAR(255) NULL,
+
+    UNIQUE INDEX `sessions_tokenHash_key`(`tokenHash`),
+    INDEX `sessions_employeeId_idx`(`employeeId`),
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- CreateTable
+CREATE TABLE `employee_invitations` (
+    `id` VARCHAR(191) NOT NULL,
+    `employeeId` VARCHAR(191) NOT NULL,
+    `codeHash` VARCHAR(191) NOT NULL,
+    `purpose` VARCHAR(191) NOT NULL DEFAULT 'ACTIVATE',
+    `createdById` VARCHAR(191) NULL,
+    `expiresAt` DATETIME(3) NOT NULL,
+    `usedAt` DATETIME(3) NULL,
+    `revokedAt` DATETIME(3) NULL,
+    `revokeReason` VARCHAR(191) NULL,
+    `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+
+    UNIQUE INDEX `employee_invitations_codeHash_key`(`codeHash`),
+    INDEX `employee_invitations_employeeId_idx`(`employeeId`),
+    INDEX `employee_invitations_createdById_idx`(`createdById`),
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- CreateTable
+CREATE TABLE `tasks` (
+    `id` VARCHAR(191) NOT NULL,
+    `code` VARCHAR(191) NOT NULL,
+    `title` VARCHAR(191) NOT NULL,
+    `description` TEXT NULL,
+    `creatorId` VARCHAR(191) NOT NULL,
+    `deadline` DATETIME(3) NULL,
+    `status` VARCHAR(191) NOT NULL DEFAULT 'ACTIVE',
+    `cancelledAt` DATETIME(3) NULL,
+    `cancelReason` TEXT NULL,
+    `completedAt` DATETIME(3) NULL,
+    `isTest` BOOLEAN NOT NULL DEFAULT false,
+    `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `updatedAt` DATETIME(3) NOT NULL,
+
+    UNIQUE INDEX `tasks_code_key`(`code`),
+    INDEX `tasks_status_createdAt_idx`(`status`, `createdAt`),
+    INDEX `tasks_deadline_idx`(`deadline`),
+    INDEX `tasks_creatorId_idx`(`creatorId`),
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- CreateTable
+CREATE TABLE `task_assignees` (
+    `id` VARCHAR(191) NOT NULL,
+    `taskId` VARCHAR(191) NOT NULL,
+    `employeeId` VARCHAR(191) NOT NULL,
+    `status` VARCHAR(191) NOT NULL DEFAULT 'NEW',
+    `dueAt` DATETIME(3) NULL,
+    `acceptedAt` DATETIME(3) NULL,
+    `startedAt` DATETIME(3) NULL,
+    `completedAt` DATETIME(3) NULL,
+    `completionNote` TEXT NULL,
+    `reviewStatus` VARCHAR(191) NULL,
+    `reviewNote` TEXT NULL,
+    `reviewedAt` DATETIME(3) NULL,
+    `reviewedById` VARCHAR(191) NULL,
+    `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `updatedAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+
+    INDEX `task_assignees_employeeId_status_idx`(`employeeId`, `status`),
+    INDEX `task_assignees_status_dueAt_idx`(`status`, `dueAt`),
+    UNIQUE INDEX `task_assignees_taskId_employeeId_key`(`taskId`, `employeeId`),
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- CreateTable
+CREATE TABLE `task_events` (
+    `id` VARCHAR(191) NOT NULL,
+    `taskId` VARCHAR(191) NOT NULL,
+    `assigneeId` VARCHAR(191) NULL,
+    `actorId` VARCHAR(191) NULL,
+    `action` VARCHAR(191) NOT NULL,
+    `fromStatus` VARCHAR(191) NULL,
+    `toStatus` VARCHAR(191) NULL,
+    `note` TEXT NULL,
+    `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+
+    INDEX `task_events_taskId_createdAt_idx`(`taskId`, `createdAt`),
+    INDEX `task_events_actorId_idx`(`actorId`),
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- CreateTable
+CREATE TABLE `requests` (
+    `id` VARCHAR(191) NOT NULL,
+    `code` VARCHAR(191) NOT NULL,
+    `type` VARCHAR(191) NOT NULL DEFAULT 'ISSUE',
+    `body` TEXT NOT NULL,
+    `requesterId` VARCHAR(191) NOT NULL,
+    `recipientId` VARCHAR(191) NOT NULL,
+    `taskId` VARCHAR(191) NULL,
+    `assigneeId` VARCHAR(191) NULL,
+    `requestedDueAt` DATETIME(3) NULL,
+    `status` VARCHAR(191) NOT NULL DEFAULT 'PENDING',
+    `decidedAt` DATETIME(3) NULL,
+    `decidedById` VARCHAR(191) NULL,
+    `decisionNote` TEXT NULL,
+    `isTest` BOOLEAN NOT NULL DEFAULT false,
+    `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `updatedAt` DATETIME(3) NOT NULL,
+
+    UNIQUE INDEX `requests_code_key`(`code`),
+    INDEX `requests_status_idx`(`status`),
+    INDEX `requests_requesterId_idx`(`requesterId`),
+    INDEX `requests_recipientId_status_idx`(`recipientId`, `status`),
+    INDEX `requests_taskId_idx`(`taskId`),
+    INDEX `requests_assigneeId_idx`(`assigneeId`),
+    INDEX `requests_decidedById_idx`(`decidedById`),
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- CreateTable
+CREATE TABLE `notifications` (
+    `id` VARCHAR(191) NOT NULL,
+    `eventType` VARCHAR(191) NOT NULL,
+    `source` VARCHAR(191) NOT NULL,
+    `channel` VARCHAR(191) NOT NULL DEFAULT 'TIMELY',
+    `employeeId` VARCHAR(191) NOT NULL,
+    `title` VARCHAR(255) NOT NULL,
+    `body` TEXT NOT NULL,
+    `templateKey` VARCHAR(191) NULL,
+    `status` VARCHAR(191) NOT NULL DEFAULT 'QUEUED',
+    `statusNote` TEXT NULL,
+    `dedupeKey` VARCHAR(191) NULL,
+    `batchId` VARCHAR(191) NULL,
+    `sendBatchId` VARCHAR(191) NULL,
+    `idempotencyKey` VARCHAR(191) NULL,
+    `entityType` VARCHAR(191) NULL,
+    `entityId` VARCHAR(191) NULL,
+    `scheduleId` VARCHAR(191) NULL,
+    `automationKey` VARCHAR(191) NULL,
+    `scheduledFor` DATETIME(3) NULL,
+    `attempts` INTEGER NOT NULL DEFAULT 0,
+    `nextAttemptAt` DATETIME(3) NULL,
+    `lockedUntil` DATETIME(3) NULL,
+    `retryable` BOOLEAN NOT NULL DEFAULT false,
+    `httpStatus` INTEGER NULL,
+    `providerId` VARCHAR(191) NULL,
+    `recipientCount` INTEGER NULL,
+    `duplicate` BOOLEAN NOT NULL DEFAULT false,
+    `isSimulated` BOOLEAN NOT NULL DEFAULT false,
+    `sentAt` DATETIME(3) NULL,
+    `createdById` VARCHAR(191) NULL,
+    `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `updatedAt` DATETIME(3) NOT NULL,
+
+    UNIQUE INDEX `notifications_dedupeKey_key`(`dedupeKey`),
+    INDEX `notifications_eventType_createdAt_idx`(`eventType`, `createdAt`),
+    INDEX `notifications_employeeId_createdAt_idx`(`employeeId`, `createdAt`),
+    INDEX `notifications_status_nextAttemptAt_idx`(`status`, `nextAttemptAt`),
+    INDEX `notifications_sendBatchId_idx`(`sendBatchId`),
+    INDEX `notifications_batchId_idx`(`batchId`),
+    INDEX `notifications_scheduleId_idx`(`scheduleId`),
+    INDEX `notifications_createdAt_idx`(`createdAt`),
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- CreateTable
+CREATE TABLE `scheduled_notifications` (
+    `id` VARCHAR(191) NOT NULL,
+    `title` VARCHAR(255) NOT NULL,
+    `body` TEXT NOT NULL,
+    `repeat` VARCHAR(191) NOT NULL DEFAULT 'ONCE',
+    `timeOfDay` VARCHAR(5) NOT NULL,
+    `weekdays` VARCHAR(20) NULL,
+    `startDate` VARCHAR(10) NOT NULL,
+    `status` VARCHAR(191) NOT NULL DEFAULT 'ACTIVE',
+    `nextRunAt` DATETIME(3) NULL,
+    `lastRunAt` DATETIME(3) NULL,
+    `runCount` INTEGER NOT NULL DEFAULT 0,
+    `createdById` VARCHAR(191) NULL,
+    `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `updatedAt` DATETIME(3) NOT NULL,
+
+    INDEX `scheduled_notifications_status_nextRunAt_idx`(`status`, `nextRunAt`),
+    INDEX `scheduled_notifications_createdById_idx`(`createdById`),
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- CreateTable
+CREATE TABLE `scheduled_notification_recipients` (
+    `scheduleId` VARCHAR(191) NOT NULL,
+    `employeeId` VARCHAR(191) NOT NULL,
+
+    INDEX `scheduled_notification_recipients_employeeId_idx`(`employeeId`),
+    PRIMARY KEY (`scheduleId`, `employeeId`)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- CreateTable
+CREATE TABLE `automation_rules` (
+    `key` VARCHAR(191) NOT NULL,
+    `enabled` BOOLEAN NOT NULL DEFAULT false,
+    `firstTime` VARCHAR(5) NULL,
+    `secondTime` VARCHAR(5) NULL,
+    `weekdays` VARCHAR(20) NOT NULL DEFAULT '1,2,3,4,5',
+    `scope` VARCHAR(191) NOT NULL DEFAULT 'ALL',
+    `departmentIds` TEXT NULL,
+    `employeeIds` TEXT NULL,
+    `title1` VARCHAR(255) NOT NULL,
+    `body1` TEXT NOT NULL,
+    `title2` VARCHAR(255) NULL,
+    `body2` TEXT NULL,
+    `lastRunAt` DATETIME(3) NULL,
+    `lastRunStatus` VARCHAR(191) NULL,
+    `lastRunSummary` TEXT NULL,
+    `updatedById` VARCHAR(191) NULL,
+    `updatedAt` DATETIME(3) NOT NULL,
+
+    PRIMARY KEY (`key`)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- CreateTable
+CREATE TABLE `attendance_reminder_events` (
+    `id` VARCHAR(191) NOT NULL,
+    `ruleKey` VARCHAR(191) NOT NULL,
+    `employeeId` VARCHAR(191) NOT NULL,
+    `workDate` VARCHAR(10) NOT NULL,
+    `stage` INTEGER NOT NULL,
+    `status` VARCHAR(191) NOT NULL,
+    `reason` VARCHAR(191) NULL,
+    `dedupeKey` VARCHAR(191) NULL,
+    `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+
+    INDEX `attendance_reminder_events_workDate_idx`(`workDate`),
+    INDEX `attendance_reminder_events_employeeId_idx`(`employeeId`),
+    UNIQUE INDEX `attendance_reminder_events_ruleKey_employeeId_workDate_stage_key`(`ruleKey`, `employeeId`, `workDate`, `stage`),
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- CreateTable
+CREATE TABLE `timely_request_events` (
+    `id` VARCHAR(191) NOT NULL,
+    `requestKey` VARCHAR(191) NOT NULL,
+    `employeeId` VARCHAR(191) NULL,
+    `requestTypeCode` VARCHAR(191) NULL,
+    `approverId` VARCHAR(191) NULL,
+    `status` VARCHAR(191) NOT NULL,
+    `reason` VARCHAR(191) NULL,
+    `dedupeKey` VARCHAR(191) NULL,
+    `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+
+    UNIQUE INDEX `timely_request_events_requestKey_key`(`requestKey`),
+    INDEX `timely_request_events_employeeId_idx`(`employeeId`),
+    INDEX `timely_request_events_approverId_idx`(`approverId`),
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- CreateTable
+CREATE TABLE `job_locks` (
+    `name` VARCHAR(191) NOT NULL,
+    `owner` VARCHAR(191) NOT NULL,
+    `lockedUntil` DATETIME(3) NOT NULL,
+    `acquiredAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+
+    PRIMARY KEY (`name`)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- CreateTable
+CREATE TABLE `job_runs` (
+    `id` VARCHAR(191) NOT NULL,
+    `job` VARCHAR(191) NOT NULL,
+    `trigger` VARCHAR(191) NOT NULL,
+    `dryRun` BOOLEAN NOT NULL DEFAULT false,
+    `status` VARCHAR(191) NOT NULL DEFAULT 'RUNNING',
+    `summary` TEXT NULL,
+    `startedAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `finishedAt` DATETIME(3) NULL,
+
+    INDEX `job_runs_job_startedAt_idx`(`job`, `startedAt`),
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- CreateTable
+CREATE TABLE `sync_runs` (
+    `id` VARCHAR(191) NOT NULL,
+    `kind` VARCHAR(191) NOT NULL DEFAULT 'EMPLOYEES',
+    `source` VARCHAR(191) NOT NULL,
+    `status` VARCHAR(191) NOT NULL DEFAULT 'RUNNING',
+    `complete` BOOLEAN NOT NULL DEFAULT false,
+    `fetched` INTEGER NOT NULL DEFAULT 0,
+    `created` INTEGER NOT NULL DEFAULT 0,
+    `updated` INTEGER NOT NULL DEFAULT 0,
+    `missing` INTEGER NOT NULL DEFAULT 0,
+    `deactivated` INTEGER NOT NULL DEFAULT 0,
+    `held` INTEGER NOT NULL DEFAULT 0,
+    `invalid` INTEGER NOT NULL DEFAULT 0,
+    `message` TEXT NULL,
+    `triggeredById` VARCHAR(191) NULL,
+    `startedAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `finishedAt` DATETIME(3) NULL,
+
+    INDEX `sync_runs_kind_startedAt_idx`(`kind`, `startedAt`),
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- CreateTable
+CREATE TABLE `integration_logs` (
+    `id` VARCHAR(191) NOT NULL,
+    `integration` VARCHAR(191) NOT NULL,
+    `operation` VARCHAR(191) NOT NULL,
+    `level` VARCHAR(191) NOT NULL,
+    `message` TEXT NOT NULL,
+    `httpStatus` INTEGER NULL,
+    `durationMs` INTEGER NULL,
+    `details` TEXT NULL,
+    `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+
+    INDEX `integration_logs_integration_createdAt_idx`(`integration`, `createdAt`),
+    INDEX `integration_logs_level_createdAt_idx`(`level`, `createdAt`),
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- CreateTable
+CREATE TABLE `system_settings` (
+    `key` VARCHAR(191) NOT NULL,
+    `value` TEXT NOT NULL,
+    `updatedById` VARCHAR(191) NULL,
+    `updatedAt` DATETIME(3) NOT NULL,
+
+    PRIMARY KEY (`key`)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- CreateTable
+CREATE TABLE `audit_logs` (
+    `id` VARCHAR(191) NOT NULL,
+    `actorId` VARCHAR(191) NULL,
+    `action` VARCHAR(191) NOT NULL,
+    `entityType` VARCHAR(191) NOT NULL,
+    `entityId` VARCHAR(191) NULL,
+    `details` TEXT NULL,
+    `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+
+    INDEX `audit_logs_entityType_entityId_idx`(`entityType`, `entityId`),
+    INDEX `audit_logs_createdAt_idx`(`createdAt`),
+    INDEX `audit_logs_actorId_idx`(`actorId`),
+    INDEX `audit_logs_action_idx`(`action`),
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- AddForeignKey
+ALTER TABLE `employee_roles` ADD CONSTRAINT `employee_roles_employeeId_fkey` FOREIGN KEY (`employeeId`) REFERENCES `employees`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `employee_roles` ADD CONSTRAINT `employee_roles_roleId_fkey` FOREIGN KEY (`roleId`) REFERENCES `roles`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `manager_scopes` ADD CONSTRAINT `manager_scopes_employeeId_fkey` FOREIGN KEY (`employeeId`) REFERENCES `employees`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `manager_scopes` ADD CONSTRAINT `manager_scopes_departmentId_fkey` FOREIGN KEY (`departmentId`) REFERENCES `departments`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `employees` ADD CONSTRAINT `employees_departmentId_fkey` FOREIGN KEY (`departmentId`) REFERENCES `departments`(`id`) ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `employees` ADD CONSTRAINT `employees_managerId_fkey` FOREIGN KEY (`managerId`) REFERENCES `employees`(`id`) ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `sessions` ADD CONSTRAINT `sessions_employeeId_fkey` FOREIGN KEY (`employeeId`) REFERENCES `employees`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `employee_invitations` ADD CONSTRAINT `employee_invitations_employeeId_fkey` FOREIGN KEY (`employeeId`) REFERENCES `employees`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `employee_invitations` ADD CONSTRAINT `employee_invitations_createdById_fkey` FOREIGN KEY (`createdById`) REFERENCES `employees`(`id`) ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `tasks` ADD CONSTRAINT `tasks_creatorId_fkey` FOREIGN KEY (`creatorId`) REFERENCES `employees`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `task_assignees` ADD CONSTRAINT `task_assignees_taskId_fkey` FOREIGN KEY (`taskId`) REFERENCES `tasks`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `task_assignees` ADD CONSTRAINT `task_assignees_employeeId_fkey` FOREIGN KEY (`employeeId`) REFERENCES `employees`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `task_events` ADD CONSTRAINT `task_events_taskId_fkey` FOREIGN KEY (`taskId`) REFERENCES `tasks`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `task_events` ADD CONSTRAINT `task_events_actorId_fkey` FOREIGN KEY (`actorId`) REFERENCES `employees`(`id`) ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `requests` ADD CONSTRAINT `requests_requesterId_fkey` FOREIGN KEY (`requesterId`) REFERENCES `employees`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `requests` ADD CONSTRAINT `requests_recipientId_fkey` FOREIGN KEY (`recipientId`) REFERENCES `employees`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `requests` ADD CONSTRAINT `requests_decidedById_fkey` FOREIGN KEY (`decidedById`) REFERENCES `employees`(`id`) ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `requests` ADD CONSTRAINT `requests_taskId_fkey` FOREIGN KEY (`taskId`) REFERENCES `tasks`(`id`) ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `requests` ADD CONSTRAINT `requests_assigneeId_fkey` FOREIGN KEY (`assigneeId`) REFERENCES `task_assignees`(`id`) ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `notifications` ADD CONSTRAINT `notifications_employeeId_fkey` FOREIGN KEY (`employeeId`) REFERENCES `employees`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `notifications` ADD CONSTRAINT `notifications_scheduleId_fkey` FOREIGN KEY (`scheduleId`) REFERENCES `scheduled_notifications`(`id`) ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `scheduled_notifications` ADD CONSTRAINT `scheduled_notifications_createdById_fkey` FOREIGN KEY (`createdById`) REFERENCES `employees`(`id`) ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `scheduled_notification_recipients` ADD CONSTRAINT `scheduled_notification_recipients_scheduleId_fkey` FOREIGN KEY (`scheduleId`) REFERENCES `scheduled_notifications`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `scheduled_notification_recipients` ADD CONSTRAINT `scheduled_notification_recipients_employeeId_fkey` FOREIGN KEY (`employeeId`) REFERENCES `employees`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `attendance_reminder_events` ADD CONSTRAINT `attendance_reminder_events_employeeId_fkey` FOREIGN KEY (`employeeId`) REFERENCES `employees`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `timely_request_events` ADD CONSTRAINT `timely_request_events_employeeId_fkey` FOREIGN KEY (`employeeId`) REFERENCES `employees`(`id`) ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `timely_request_events` ADD CONSTRAINT `timely_request_events_approverId_fkey` FOREIGN KEY (`approverId`) REFERENCES `employees`(`id`) ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `audit_logs` ADD CONSTRAINT `audit_logs_actorId_fkey` FOREIGN KEY (`actorId`) REFERENCES `employees`(`id`) ON DELETE SET NULL ON UPDATE CASCADE;
+
+
+-- Default configuration (no people, no passwords, no secrets).
+-- Roles used by the application.
+INSERT INTO `roles` (`id`, `code`, `name`) VALUES
+    ('00000000-0000-4000-8000-000000000001', 'SYSTEM_ADMIN', 'Системийн админ'),
+    ('00000000-0000-4000-8000-000000000002', 'MANAGER', 'Менежер'),
+    ('00000000-0000-4000-8000-000000000003', 'EMPLOYEE', 'Ажилтан');
+
+-- Automation rules. ALL DISABLED until an administrator turns them on.
+INSERT INTO `automation_rules` (`key`, `enabled`, `firstTime`, `secondTime`, `weekdays`, `scope`, `departmentIds`, `employeeIds`, `title1`, `body1`, `title2`, `body2`, `updatedAt`) VALUES
+    ('ATTENDANCE_CHECK_IN', false, '09:05', '09:20', '1,2,3,4,5', 'ALL', '[]', '[]',
+     'Цаг бүртгэлийн сануулга', 'Таны ирсэн цаг бүртгэгдээгүй байна. Timely апп дээр цагаа шалгана уу.',
+     'Цаг бүртгэлийн давтан сануулга', 'Таны ирсэн цаг бүртгэгдээгүй хэвээр байна. Цагийн бүртгэлээ шалгана уу.', CURRENT_TIMESTAMP(3)),
+    ('ATTENDANCE_CHECK_OUT', false, '18:10', '18:30', '1,2,3,4,5', 'ALL', '[]', '[]',
+     'Цаг бүртгэлийн сануулга', 'Таны явсан цаг бүртгэгдээгүй байна. Timely апп дээр цагаа шалгана уу.',
+     'Цаг бүртгэлийн давтан сануулга', 'Таны явсан цаг бүртгэгдээгүй хэвээр байна. Цагийн бүртгэлээ шалгана уу.', CURRENT_TIMESTAMP(3)),
+    ('TIMELY_REQUEST_NEW', false, NULL, NULL, '0,1,2,3,4,5,6', 'ALL', '[]', '[]',
+     'Шинэ хүсэлт ирлээ', 'Танд шийдвэрлэх шинэ хүсэлт Timely-д ирлээ. Timely апп-аа шалгана уу.',
+     NULL, NULL, CURRENT_TIMESTAMP(3));
+
+-- ---------------------------------------------------------------------
+-- Prisma migration baseline: the migrations above are recorded as applied,
+-- so `npx prisma migrate deploy` will only run migrations added later.
+-- ---------------------------------------------------------------------
+CREATE TABLE `_prisma_migrations` (
+    `id` VARCHAR(36) NOT NULL,
+    `checksum` VARCHAR(64) NOT NULL,
+    `finished_at` DATETIME(3) NULL,
+    `migration_name` VARCHAR(255) NOT NULL,
+    `logs` TEXT NULL,
+    `rolled_back_at` DATETIME(3) NULL,
+    `started_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `applied_steps_count` INTEGER UNSIGNED NOT NULL DEFAULT 0,
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+INSERT INTO `_prisma_migrations` (`id`, `checksum`, `finished_at`, `migration_name`, `logs`, `rolled_back_at`, `started_at`, `applied_steps_count`) VALUES
+    ('6c76894d-7a7e-4f68-8529-40c409008196', 'a9a3ae545050e78ac9b9be9677e0b9e6ca392b8d35c189bdf8ec622539e3f6b6', CURRENT_TIMESTAMP(3), '20261222120000_mysql_baseline', NULL, NULL, CURRENT_TIMESTAMP(3), 1);
