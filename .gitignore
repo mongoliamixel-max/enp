@@ -16,3 +16,9 @@ _archive/
 prisma/*.backup*.db
 android/app/build/
 ios/App/Pods/
+backups/
+logs/
+*.log
+.env.production
+.env.test
+ui-check-output/

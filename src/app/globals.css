@@ -77,3 +77,30 @@ dialog.sheet::backdrop {
   scrollbar-width: none;
   &::-webkit-scrollbar { display: none; }
 }
+
+/* Full-height drawer on phones (employee picker, filters, navigation). */
+dialog.drawer {
+  margin: 0;
+  width: 100%;
+  max-width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  border: 0;
+  padding: 0;
+  background: #fff;
+  color: var(--color-foreground);
+}
+dialog.drawer::backdrop {
+  background: rgb(36 32 34 / 0.45);
+}
+/* Navigation drawer: slides in from the left, not full width. */
+dialog.drawer.nav-drawer {
+  width: min(86vw, 320px);
+  margin-right: auto;
+}
+
+/* Never allow accidental horizontal scrolling on phones. */
+html,
+body {
+  overflow-x: clip;
+}

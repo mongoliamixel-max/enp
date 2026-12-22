@@ -10,6 +10,7 @@ import { prisma } from "@/server/db";
 import { audit, isUniqueViolation } from "@/server/audit";
 import { isManager, managedEmployeeIds, type Actor } from "@/server/access";
 import { enqueue, kickDispatcher, type EnqueueItem } from "@/server/notifications/outbox";
+import { filterEligible } from "@/server/directory";
 import {
   DESCRIPTION_MAX,
   EMPLOYEE_TRANSITIONS,
@@ -59,9 +60,11 @@ function cleanInput(input: TaskInput, now: Date, existingDeadline?: Date | null)
   return { title, description: description || null, deadline: input.deadline, ids };
 }
 
+/** Every newly selected person must be assignable by this actor (scope + eligibility, see directory.ts). */
 async function assertInScope(actor: Actor, ids: string[]) {
-  const scope = await managedEmployeeIds(actor);
-  if (ids.some((id) => !scope.has(id))) throw new DomainError("Сонгосон ажилтны заримд нь даалгавар өгөх эрх танд алга.");
+  if (!ids.length) return;
+  const ok = new Set(await filterEligible(actor, "assign", ids));
+  if (ids.some((id) => !ok.has(id))) throw new DomainError("Сонгосон ажилтны заримд нь даалгавар өгөх боломжгүй (эрхгүй, идэвхгүй эсвэл Timely-тэй холбогдоогүй).");
 }
 
 const assignedNotice = (rows: { id: string; employeeId: string }[], taskId: string, actorId: string): EnqueueItem[] =>

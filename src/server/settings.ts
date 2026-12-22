@@ -1,6 +1,7 @@
 import { prisma } from "@/server/db";
 
-// Admin-editable runtime settings (system_settings). Secrets are NOT stored here:
+// Admin-editable runtime settings (system_settings). Changes take effect on the
+// next request / cron run — no rebuild or redeploy. Secrets are NOT stored here:
 // the Timely API key lives only in server environment variables.
 export const SETTING_DEFAULTS = {
   "org.name": "Mixel",
@@ -10,7 +11,10 @@ export const SETTING_DEFAULTS = {
   "timely.lastApiErrorAt": "",
   "timely.lastApiError": "",
   "timely.scopes": "", // comma separated, from POST /auth/token
+  "timely.scopesCheckedAt": "",
   "timely.lastSyncAt": "", // last SUCCESSFUL employee sync
+  "timely.lastAttendanceAt": "", // last SUCCESSFUL attendance read
+  "timely.attendanceCheck": "", // JSON result of the last "Ирцийн мэдээлэл шалгах"
   // Notifications: explicit administrator activation on top of the env switch
   "timely.notificationsActivated": "false",
   "timely.notifyTestMode": "true",
@@ -20,11 +24,18 @@ export const SETTING_DEFAULTS = {
   "timely.quota": "", // JSON NotificationQuota from the last response
   // Employee synchronisation
   "sync.autoEnabled": "false",
-  "sync.intervalHours": "24",
+  "sync.intervalMinutes": "15",
   "sync.autoDeactivate": "true",
   "sync.missingThreshold": "2", // consecutive complete syncs without the worker
-  // Reminders
+  // Who may be selected for work / notifications
+  "employees.requireTimely": "true", // only Timely-linked employees are assignable
+  // Attendance reminders
+  "attendance.nonWorkingDates": "[]", // JSON ["2026-12-29", ...] public holidays etc.
+  "attendance.windowMinutes": "60", // a stage is not sent later than this after its time
+  // Reminders about task deadlines
   "notify.dueSoonHours": "24",
+  // Manual notifications: typed confirmation above this many recipients
+  "notify.confirmAbove": "20",
 } as const;
 
 export const NOTIFY_TEST_LIMIT = 5;
@@ -53,15 +64,21 @@ export async function setSetting(key: SettingKey, value: string, actorId: string
 }
 
 export async function getAllowlist(): Promise<string[]> {
-  try {
-    const v = JSON.parse(await getSetting("timely.notifyAllowlist"));
-    return Array.isArray(v) ? v.filter((x) => typeof x === "string").slice(0, NOTIFY_TEST_LIMIT) : [];
-  } catch {
-    return [];
-  }
+  return jsonList(await getSetting("timely.notifyAllowlist")).slice(0, NOTIFY_TEST_LIMIT);
 }
 
 export function intSetting(v: string, dflt: number, min: number, max: number) {
   const n = parseInt(v, 10);
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : dflt;
+}
+
+/** A JSON array of strings, or [] for anything else. */
+export function jsonList(v: string | null | undefined): string[] {
+  if (!v) return [];
+  try {
+    const x = JSON.parse(v);
+    return Array.isArray(x) ? x.filter((i): i is string => typeof i === "string") : [];
+  } catch {
+    return [];
+  }
 }

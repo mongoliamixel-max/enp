@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getUser } from "@/server/auth";
 import { Logo } from "@/components/logo";
 import { LoginForm } from "./login-form";
+import { LogoutCleanup } from "./logout-cleanup";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Нэвтрэх" };
@@ -11,6 +12,7 @@ export default async function LoginPage() {
   if (await getUser()) redirect("/");
   return (
     <main className="pt-safe mx-auto flex min-h-dvh max-w-md flex-col justify-center px-5 py-10">
+      <LogoutCleanup />
       <div className="mb-8 flex flex-col items-center text-center">
         <Logo height={56} />
         <h1 className="mt-6 text-2xl font-bold">Mixel To-Do</h1>

@@ -15,7 +15,19 @@ export async function deactivateEmployee(id: string, actorId: string | null, rea
   if (!emp) throw new DomainError("Ажилтан олдсонгүй.");
   if (actorId === id) throw new DomainError("Өөрийнхөө хандалтыг хаах боломжгүй.");
   await prisma.$transaction(async (tx) => {
-    await tx.employee.update({ where: { id }, data: { isActive: false, employmentStatus: status, deactivatedAt: new Date(), deactivationReason: reason.slice(0, 200) } });
+    await tx.employee.update({
+      where: { id },
+      data: {
+        isActive: false,
+        // A manual suspension keeps the person employed but is "sticky": the
+        // Timely sync never lifts it. Termination (manual or confirmed by sync)
+        // ends employment.
+        employmentStatus: status,
+        accessSuspended: status === "SUSPENDED" && actorId !== null,
+        deactivatedAt: new Date(),
+        deactivationReason: reason.slice(0, 200),
+      },
+    });
     await tx.session.deleteMany({ where: { employeeId: id } });
   });
   await revokeCodes(id, "DEACTIVATED");
@@ -24,7 +36,7 @@ export async function deactivateEmployee(id: string, actorId: string | null, rea
 }
 
 export async function reactivateEmployee(id: string, actorId: string) {
-  await prisma.employee.update({ where: { id }, data: { isActive: true, employmentStatus: "ACTIVE", deactivatedAt: null, deactivationReason: null, timelyMissingCount: 0 } });
+  await prisma.employee.update({ where: { id }, data: { isActive: true, accessSuspended: false, employmentStatus: "ACTIVE", deactivatedAt: null, deactivationReason: null, timelyMissingCount: 0 } });
   await audit(actorId, "EMPLOYEE_REACTIVATED", "EMPLOYEE", id);
 }
 
@@ -64,4 +76,13 @@ export async function setDirectManager(id: string, actorId: string, managerId: s
   }
   await prisma.employee.update({ where: { id }, data: { managerId } });
   await audit(actorId, "DIRECT_MANAGER_CHANGED", "EMPLOYEE", id);
+}
+
+/** Administrator switches that are independent of Timely data. */
+export async function setEmployeeFlags(id: string, actorId: string, flags: { assignable: boolean; notificationsEnabled: boolean }) {
+  const before = await prisma.employee.findUnique({ where: { id }, select: { assignable: true, notificationsEnabled: true } });
+  if (!before) throw new DomainError("Ажилтан олдсонгүй.");
+  await prisma.employee.update({ where: { id }, data: flags });
+  if (before.notificationsEnabled && !flags.notificationsEnabled) await cancelPendingNotifications(id, "Мэдэгдэл хүлээн авахгүй болгосон");
+  await audit(actorId, "EMPLOYEE_FLAGS_CHANGED", "EMPLOYEE", id, { from: before, to: flags });
 }

@@ -19,7 +19,7 @@ export async function loginAction(_: ActionState, fd: FormData): Promise<ActionS
 
 export async function logoutAction() {
   await destroySession();
-  redirect("/login");
+  redirect("/login?bye=1"); // the login page then clears client-side caches/storage
 }
 
 export type ActivationState =

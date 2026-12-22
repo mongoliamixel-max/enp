@@ -48,6 +48,15 @@ describe("PWA суулгах боломж", () => {
   it("manifest, sw, дүрсүүд нэвтрэлтгүй хандах боломжтой", () => {
     const re = new RegExp(`^${middlewareConfig.matcher[0]}$`);
     for (const p of ["/manifest.webmanifest", "/sw.js", "/icons/icon-192.png", "/brand/mixel-logo.png", "/login", "/activate", "/offline.html"]) expect(re.test(p)).toBe(false);
-    for (const p of ["/", "/tasks", "/requests", "/admin", "/account"]) expect(re.test(p)).toBe(true);
+    for (const p of ["/", "/tasks", "/requests", "/management", "/management/timely", "/account"]) expect(re.test(p)).toBe(true);
+  });
+
+  it("гарахад төхөөрөмж дээрх кэш, хадгалсан өгөгдлийг цэвэрлэнэ", () => {
+    const action = fs.readFileSync(path.join(process.cwd(), "src/app/actions/auth.ts"), "utf8");
+    expect(action).toMatch(/destroySession\(\);\s*redirect\("\/login\?bye=1"\)/);
+    const cleanup = fs.readFileSync(path.join(process.cwd(), "src/app/login/logout-cleanup.tsx"), "utf8");
+    expect(cleanup).toContain("caches.delete");
+    expect(cleanup).toContain("localStorage.clear()");
+    expect(cleanup).toContain("sessionStorage.clear()");
   });
 });

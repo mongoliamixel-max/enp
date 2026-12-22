@@ -28,7 +28,8 @@ async function main() {
   if (process.env.NODE_ENV === "production" || process.env.APP_ENV === "production") {
     throw new Error("Demo seed is disabled in production.");
   }
-  const password = process.env.SEED_DEMO_PASSWORD || "Demo@2026";
+  const password = process.env.SEED_DEMO_PASSWORD;
+  if (!password || password.length < 8) throw new Error("SEED_DEMO_PASSWORD (8+ тэмдэгт) .env-д тохируулна уу. Seed зөвхөн хөгжүүлэлтэд.");
   const hash = await bcrypt.hash(password, 12);
 
   await ensureReferenceData();
@@ -63,7 +64,7 @@ async function main() {
       await prisma.managerScope.upsert({ where: { employeeId_departmentId: { employeeId: emp.id, departmentId: id } }, create: { employeeId: emp.id, departmentId: id }, update: {} });
     }
   }
-  console.log(`Seed OK. Нэвтрэх: admin (эсвэл admin@enp.test), bat, saraa, temuulen, nomin / ${process.env.SEED_DEMO_PASSWORD ? "(SEED_DEMO_PASSWORD)" : password}`);
+  console.log(`Seed OK. Нэвтрэх: admin (эсвэл admin@enp.test), bat, saraa, temuulen, nomin / (SEED_DEMO_PASSWORD)`);
 }
 
 main()

@@ -1,12 +1,12 @@
 "use client";
-import { useMemo, useRef, useState } from "react";
+import { useRef } from "react";
 import type { ActionState } from "@/lib/action-state";
 import { ActionForm, SubmitButton } from "@/components/ui/action-form";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { DESCRIPTION_MAX, TITLE_MAX } from "@/lib/constants";
-import { cn } from "@/lib/utils";
+import { EmployeePicker, type PickPerson } from "@/components/employee-picker";
 
-export type PickPerson = { id: string; name: string; detail: string };
+export type { PickPerson };
 
 const pad = (n: number) => String(n).padStart(2, "0");
 /** "YYYY-MM-DDTHH:mm" in Ulaanbaatar time (UTC+8), days ahead at the given hour. */
@@ -27,20 +27,7 @@ export function TaskForm({
   initial?: { title: string; description: string; deadline: string; assignees: string[] };
   submitLabel: string;
 }) {
-  const [selected, setSelected] = useState<Set<string>>(new Set(initial?.assignees ?? []));
-  const [q, setQ] = useState("");
   const deadlineRef = useRef<HTMLInputElement>(null);
-  const shown = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    return s ? people.filter((p) => `${p.name} ${p.detail}`.toLowerCase().includes(s)) : people;
-  }, [q, people]);
-  const toggle = (id: string) =>
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
   const quick = [
     { label: "Өнөөдөр 18:00", v: () => ubInput(0, 18) },
     { label: "Маргааш 18:00", v: () => ubInput(1, 18) },
@@ -73,38 +60,7 @@ export function TaskForm({
         </div>
       </Field>
 
-      <fieldset>
-        <legend className="mb-1.5 text-[15px] font-semibold">
-          Хариуцах ажилтан <span className="font-normal text-muted-foreground">({selected.size} сонгосон)</span>
-        </legend>
-        {people.length > 6 && <Input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Нэрээр хайх" aria-label="Ажилтан хайх" className="mb-2" />}
-        {[...selected].map((id) => (
-          <input key={id} type="hidden" name="assignees" value={id} />
-        ))}
-        <ul className="max-h-80 divide-y divide-border overflow-y-auto rounded-[var(--radius-md)] border border-border bg-white">
-          {shown.map((p) => {
-            const on = selected.has(p.id);
-            return (
-              <li key={p.id}>
-                <button type="button" role="checkbox" aria-checked={on} onClick={() => toggle(p.id)} className={cn("flex min-h-14 w-full items-center gap-3 px-4 text-left", on && "bg-primary-soft")}>
-                  <span className={cn("flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] border-2", on ? "border-primary bg-primary text-white" : "border-[#bdbdbd]")} aria-hidden>
-                    {on && (
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5">
-                        <path d="m5 12 5 5 9-10" />
-                      </svg>
-                    )}
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block font-semibold">{p.name}</span>
-                    {p.detail && <span className="block truncate text-sm text-muted-foreground">{p.detail}</span>}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-          {!shown.length && <li className="px-4 py-4 text-[15px] text-muted-foreground">Ажилтан олдсонгүй.</li>}
-        </ul>
-      </fieldset>
+      <EmployeePicker name="assignees" label="Хариуцах ажилтан" people={people} defaultSelected={initial?.assignees ?? []} required hint="Нэрээр хайж, олон ажилтан сонгож болно." />
 
       <SubmitButton className="w-full" size="lg" pendingText="Хадгалж байна…">
         {submitLabel}

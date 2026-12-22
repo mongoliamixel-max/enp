@@ -29,7 +29,7 @@ const ITEMS = [
   { href: "/", label: "Нүүр", icon: "home", match: (p: string) => p === "/" },
   { href: "/tasks", label: "Ажлууд", icon: "tasks", match: (p: string) => p.startsWith("/tasks") },
   { href: "/requests", label: "Хүсэлт", icon: "requests", match: (p: string) => p.startsWith("/requests") },
-  { href: "/account", label: "Бүртгэл", icon: "account", match: (p: string) => p.startsWith("/account") || p.startsWith("/admin") },
+  { href: "/account", label: "Бүртгэл", icon: "account", match: (p: string) => p.startsWith("/account") },
 ];
 
 export function BottomNav({ badges }: { badges: { requests: number } }) {

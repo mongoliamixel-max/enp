@@ -11,8 +11,9 @@ export function PageHeader({ title, back, action, subtitle }: { title: string; b
           Буцах
         </Link>
       )}
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
+      {/* The action moves under the title when both do not fit on one line (phones). */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-60">
           <h1 className="text-[22px] font-bold leading-tight">{title}</h1>
           {subtitle && <p className="mt-1 text-[15px] text-muted-foreground">{subtitle}</p>}
         </div>

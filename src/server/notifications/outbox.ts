@@ -18,6 +18,7 @@ import { getAllowlist, getSettings, setSetting } from "@/server/settings";
 import { notificationsLive, timelySend } from "@/server/timely/service";
 import { NOTIFICATION_TEMPLATES, type NotificationEvent } from "@/server/notifications/templates";
 import type { SendResult } from "@/server/timely/client";
+import { withLock } from "@/server/locks";
 
 type Db = Prisma.TransactionClient | PrismaClient;
 
@@ -28,14 +29,26 @@ const MAX_REQUESTS_PER_MINUTE = 15; // documented limit is 20/min per key
 const BATCH_MAX = 1000; // documented: 1–1000 values per list
 
 export type EnqueueItem = {
-  event: NotificationEvent;
+  /** Template key (task/request events) or a free event type with explicit title/body. */
+  event: NotificationEvent | "MANUAL" | "SCHEDULED" | "ATTENDANCE_CHECK_IN" | "ATTENDANCE_CHECK_OUT" | "TIMELY_REQUEST_NEW";
   employeeId: string;
   dedupeKey: string;
   entityType?: string;
   entityId?: string;
-  source?: "AUTOMATION" | "MANUAL" | "SYSTEM" | "TEST";
+  source?: "AUTOMATION" | "MANUAL" | "SCHEDULED" | "SYSTEM" | "TEST";
   createdById?: string | null;
+  /** Override the template text (manual, scheduled and automation notifications). */
+  title?: string;
+  body?: string;
+  /** Groups the rows of one logical send for history; defaults to one id per enqueue() call. */
+  batchId?: string;
+  scheduleId?: string | null;
+  automationKey?: string | null;
+  scheduledFor?: Date | null;
 };
+
+export const TITLE_LIMIT = 255; // documented maximum
+export const BODY_LIMIT = 2000; // documented maximum (the push shows the first 500)
 
 /** Queue notifications; duplicates (same dedupeKey) are silently ignored. Returns rows created. */
 export async function enqueue(db: Db, items: EnqueueItem[]): Promise<number> {
@@ -47,21 +60,33 @@ export async function enqueue(db: Db, items: EnqueueItem[]): Promise<number> {
   const seen = new Set<string>();
   const rows = items.filter((i) => !existing.has(i.dedupeKey) && !seen.has(i.dedupeKey) && seen.add(i.dedupeKey));
   if (!rows.length) return 0;
+  const defaultBatch = crypto.randomUUID();
+  const templates = NOTIFICATION_TEMPLATES as Record<string, { title: string; body: string } | undefined>;
   await db.notification.createMany({
-    data: rows.map((i) => ({
-      eventType: i.event,
-      source: i.source ?? "AUTOMATION",
-      channel: "TIMELY",
-      employeeId: i.employeeId,
-      title: NOTIFICATION_TEMPLATES[i.event].title,
-      body: NOTIFICATION_TEMPLATES[i.event].body,
-      templateKey: i.event,
-      status: "QUEUED",
-      dedupeKey: i.dedupeKey,
-      entityType: i.entityType ?? null,
-      entityId: i.entityId ?? null,
-      createdById: i.createdById ?? null,
-    })),
+    data: rows.map((i) => {
+      const tpl = templates[i.event];
+      const title = (i.title ?? tpl?.title ?? "").trim().slice(0, TITLE_LIMIT);
+      const body = (i.body ?? tpl?.body ?? "").trim().slice(0, BODY_LIMIT);
+      if (!title || !body) throw new Error(`Notification text missing for ${i.event}`);
+      return {
+        eventType: i.event,
+        source: i.source ?? "AUTOMATION",
+        channel: "TIMELY",
+        employeeId: i.employeeId,
+        title,
+        body,
+        templateKey: tpl && !i.title ? i.event : null,
+        status: "QUEUED",
+        dedupeKey: i.dedupeKey,
+        batchId: i.batchId ?? defaultBatch,
+        scheduleId: i.scheduleId ?? null,
+        automationKey: i.automationKey ?? null,
+        scheduledFor: i.scheduledFor ?? null,
+        entityType: i.entityType ?? null,
+        entityId: i.entityId ?? null,
+        createdById: i.createdById ?? null,
+      };
+    }),
   });
   return rows.length;
 }
@@ -107,11 +132,27 @@ export type DispatchReport = {
   paused: string | null;
 };
 
+const DISPATCH_LOCK = "notification-dispatch";
+
+/**
+ * Deliver due notifications. Runs under a database lock, so the web process
+ * (kickDispatcher) and the cron scheduler never send the same rows twice.
+ */
 export async function dispatchNotifications(now = new Date()): Promise<DispatchReport> {
   const report: DispatchReport = { sent: 0, simulated: 0, skipped: 0, cancelled: 0, failed: 0, requeued: 0, batches: 0, paused: null };
   if (running) return report;
   running = true;
   try {
+    const r = await withLock(DISPATCH_LOCK, LOCK_MS + 60_000, () => dispatchLocked(now, report));
+    if (r === null) report.paused = "LOCKED";
+    return report;
+  } finally {
+    running = false;
+  }
+}
+
+async function dispatchLocked(now: Date, report: DispatchReport): Promise<DispatchReport> {
+  {
     // Crash recovery: a batch left SENDING goes back to the queue with its key.
     await prisma.notification.updateMany({
       where: { channel: "TIMELY", status: "SENDING", lockedUntil: { lt: now } },
@@ -120,7 +161,7 @@ export async function dispatchNotifications(now = new Date()): Promise<DispatchR
 
     const due = await prisma.notification.findMany({
       where: { channel: "TIMELY", status: "QUEUED", OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }] },
-      include: { employee: { select: { isActive: true, employmentStatus: true, timelyEmployeeId: true } } },
+      include: { employee: { select: { isActive: true, employmentStatus: true, timelyEmployeeId: true, notificationsEnabled: true } } },
       orderBy: { createdAt: "asc" },
       take: 500,
     });
@@ -137,6 +178,9 @@ export async function dispatchNotifications(now = new Date()): Promise<DispatchR
       if (!e.isActive || e.employmentStatus !== "ACTIVE") {
         await finish(n.id, "CANCELLED", "Ажилтны хандалт хаагдсан тул цуцалсан");
         report.cancelled++;
+      } else if (!e.notificationsEnabled && n.source !== "TEST") {
+        await finish(n.id, "SKIPPED", "Ажилтанд мэдэгдэл илгээхгүй гэж тохируулсан");
+        report.skipped++;
       } else if (!e.timelyEmployeeId || !/^\d+$/.test(e.timelyEmployeeId)) {
         await finish(n.id, "SKIPPED", "Ажилтан Timely-тэй холбогдоогүй");
         report.skipped++;
@@ -201,8 +245,6 @@ export async function dispatchNotifications(now = new Date()): Promise<DispatchR
       if (stop) break;
     }
     return report;
-  } finally {
-    running = false;
   }
 }
 
@@ -225,6 +267,8 @@ async function applyResult(rows: Row[], r: SendResult, attempts: number, now: Da
         status: "SENT",
         httpStatus: 200,
         providerId: String(r.notificationId),
+        recipientCount: r.recipientCount,
+        duplicate: r.duplicate,
         sentAt: now,
         lockedUntil: null,
         nextAttemptAt: null,
@@ -312,7 +356,13 @@ async function saveQuota(q: NonNullable<Extract<SendResult, { ok: true }>["quota
   await setSetting("timely.quota", JSON.stringify({ ...q, at: now.toISOString() }));
   if (q.sends.remaining <= 0 && q.resetsAt) {
     const reset = new Date(q.resetsAt);
-    if (reset > now) await pause(reset, "QUOTA");
+    if (reset > now) {
+      // Exhausted: no retries until the reset. Shown to administrators on the
+      // management pages. The quota is shared by every system that uses the
+      // same Timely company (e.g. the CRM).
+      await pause(reset, "QUOTA");
+      await logIntegration({ integration: "TIMELY", operation: "notifications", level: "WARN", message: `Өдрийн мэдэгдлийн квот дууслаа. ${reset.toISOString()} хүртэл илгээхгүй.` });
+    }
   }
 }
 

@@ -59,7 +59,7 @@ describe("Timely API нэвтрэлт", () => {
     setLiveTimely();
     mockFetch((url) => (url.endsWith("/auth/token") ? tokenOk(["company:read", "employee:read"]) : json(200, { success: true, showMessage: true, message: "ok", result: { id: 1, name: "Mixel" } })));
     const t = await testConnection();
-    expect(t.missingScopes).toEqual(["notification:send"]);
+    expect(t.missingScopes).toEqual(["attendance:read", "notification:send"]);
     expect((await getSettings())["timely.companyName"]).toBe("Mixel");
   });
 });

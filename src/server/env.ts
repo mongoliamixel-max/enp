@@ -25,6 +25,8 @@ export function timelyEnv() {
     /** Upper bound for real notifications; an administrator must still activate them. */
     notificationsEnabled: bool(process.env.TIMELY_NOTIFICATIONS_ENABLED),
     employeeSyncEnabled: bool(process.env.TIMELY_EMPLOYEE_SYNC_ENABLED),
+    /** Upper bound for attendance/request automation; each rule must also be enabled by an administrator. */
+    automationEnabled: bool(process.env.TIMELY_AUTOMATION_ENABLED),
     /** Built-in mock Timely service. Defaults to on when no API key is configured. */
     mock: bool(process.env.TIMELY_MOCK, !apiKey),
   };
@@ -53,7 +55,7 @@ export type EnvIssue = { level: "error" | "warn"; message: string };
 const LEGACY_VARS = [
   "VIBER_MODE", "VIBER_API_ENABLED", "VIBER_AUTH_TOKEN", "VIBER_BOT_URI", "VIBER_WEBHOOK_URL", "VIBER_BOT_NAME",
   "VIBER_BOT_AVATAR", "VIBER_API_BASE_URL", "VIBER_TEST_MODE", "VIBER_TEST_RECIPIENT_LIMIT", "TIMELY_MODE",
-  "TIMELY_API_ENABLED", "TIMELY_API_TOKEN", "TIMELY_APP_URL", "ATTENDANCE_AUTOMATION_ENABLED", "AI_ENABLED",
+  "TIMELY_API_ENABLED", "TIMELY_API_TOKEN", "TIMELY_APP_URL", "ATTENDANCE_AUTOMATION_ENABLED", "AI_ENABLED", "TELEGRAM_BOT_TOKEN", "WHATSAPP_TOKEN",
 ];
 
 /** Startup validation. Errors are fatal in production; warnings are printed. */
@@ -61,21 +63,30 @@ export function validateEnv(): EnvIssue[] {
   const issues: EnvIssue[] = [];
   const prod = isProduction();
   const err = (m: string) => issues.push({ level: prod ? "error" : "warn", message: m });
-  if (!process.env.DATABASE_URL) issues.push({ level: "error", message: "DATABASE_URL тохируулаагүй" });
-  if (appConfig().appSecret.length < 32) err("APP_SECRET 32-оос дээш тэмдэгт байх ёстой (идэвхжүүлэх кодын hash-д ашиглана)");
-  if (prod && !/^https:\/\//.test(appConfig().appUrl)) err("Production орчинд APP_URL нь https:// хаяг байх ёстой");
+  const dbUrl = process.env.DATABASE_URL || "";
+  if (!dbUrl) issues.push({ level: "error", message: "DATABASE_URL тохируулаагүй" });
+  else if (!/^mysql:\/\//.test(dbUrl)) issues.push({ level: "error", message: "DATABASE_URL нь mysql:// хаяг байх ёстой (MySQL / MariaDB)" });
+  if (appConfig().appSecret.length < 32) issues.push({ level: "error", message: "APP_SECRET 32-оос дээш тэмдэгт байх ёстой (идэвхжүүлэх кодын hash-д ашиглана)" });
+  // http:// is accepted only for a loopback address (local test of the production build).
+  if (prod && !/^https:\/\//.test(appConfig().appUrl) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(appConfig().appUrl)) err("Production орчинд APP_URL нь https:// хаяг байх ёстой");
   const t = timelyEnv();
   if (t.apiKey && !t.apiKey.startsWith("timely_sk_")) issues.push({ level: "warn", message: "TIMELY_API_KEY нь timely_sk_ угтвартай байх ёстой" });
+  if (t.automationEnabled && !t.notificationsEnabled) issues.push({ level: "warn", message: "TIMELY_AUTOMATION_ENABLED=true боловч TIMELY_NOTIFICATIONS_ENABLED=false: сануулга зөвхөн бүртгэгдэнэ" });
+  if (prod && process.env.SEED_DEMO_PASSWORD) issues.push({ level: "warn", message: "Production орчинд SEED_DEMO_PASSWORD хэрэггүй — устгана уу" });
   if (t.notificationsEnabled && !t.apiKey) issues.push({ level: "warn", message: "TIMELY_NOTIFICATIONS_ENABLED=true боловч TIMELY_API_KEY хоосон" });
   const legacy = LEGACY_VARS.filter((k) => process.env[k] !== undefined && process.env[k] !== "");
   if (legacy.length) issues.push({ level: "warn", message: `Ашиглагдахаа больсон хувьсагчид (устгаж болно): ${legacy.join(", ")}` });
   return issues;
 }
 
-/** Secret used to hash activation codes. Falls back to a fixed dev-only value outside production. */
+/** Seeded demo accounts are hidden from selectors unless SHOW_TEST_ACCOUNTS=true outside production. */
+export function showTestAccounts(): boolean {
+  return !isProduction() && process.env.SHOW_TEST_ACCOUNTS === "true";
+}
+
+/** Secret used to hash activation codes. There is no fallback value: APP_SECRET (32+ characters) is required. */
 export function hashingSecret(): string {
   const s = appConfig().appSecret;
   if (s.length >= 32) return s;
-  if (process.env.NODE_ENV === "production") throw new Error("APP_SECRET is required in production");
-  return "mixel-dev-only-secret-do-not-use-in-production";
+  throw new Error("APP_SECRET is missing or shorter than 32 characters");
 }

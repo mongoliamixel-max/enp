@@ -50,7 +50,7 @@ export default async function AccountPage() {
       </Card>
 
       {isAdmin(user) && (
-        <Link href="/admin" className="mt-4 flex min-h-14 items-center justify-between rounded-[var(--radius-lg)] border border-border bg-white px-4 font-semibold">
+        <Link href="/management" className="mt-4 flex min-h-14 items-center justify-between rounded-[var(--radius-lg)] border border-border bg-white px-4 font-semibold">
           Системийн удирдлага
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
             <path d="m9 18 6-6-6-6" />

@@ -5,13 +5,7 @@
 // Usage:
 //   npx tsx scripts/create-admin.ts "Овог Нэр"            # new employee
 //   npx tsx scripts/create-admin.ts --login admin           # existing login name / e-mail
-import fs from "fs";
-if (fs.existsSync(".env")) {
-  for (const line of fs.readFileSync(".env", "utf8").split(/\r?\n/)) {
-    const m = /^([A-Z0-9_]+)=(.*)$/.exec(line);
-    if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].trim().replace(/^"(.*)"$/, "$1");
-  }
-}
+import "./load-env";
 
 async function main() {
   const { prisma } = await import("../src/server/db");

@@ -7,4 +7,7 @@ export const FLASH_MESSAGES: Record<string, string> = {
   activated: "Бүртгэл идэвхжлээ. Тавтай морил!",
   password_changed: "Нууц үг солигдлоо.",
   employee_created: "Ажилтан нэмэгдлээ.",
+  notification_sent: "Мэдэгдлийг илгээх дараалалд орууллаа.",
+  notification_scheduled: "Мэдэгдлийг товлолоо.",
+  schedule_updated: "Товлосон мэдэгдлийг шинэчиллээ.",
 };

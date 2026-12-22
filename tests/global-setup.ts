@@ -1,11 +1,11 @@
 import { execSync } from "child_process";
 
-// Applies migrations (non-destructive) to a separate test database,
-// prisma/test.db. The development database (prisma/dev.db) is never touched;
-// tests/helpers.ts clears rows only when DATABASE_URL points at test.db.
+// Applies migrations (non-destructive) to the separate test database named by
+// TEST_DATABASE_URL (vitest.config.ts refuses names that do not end in _test).
+// The development database is never touched.
 export default function setup() {
   execSync("npx prisma migrate deploy", {
     stdio: "inherit",
-    env: { ...process.env, DATABASE_URL: "file:./test.db" },
+    env: { ...process.env, DATABASE_URL: process.env.TEST_DATABASE_URL },
   });
 }

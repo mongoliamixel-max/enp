@@ -102,11 +102,15 @@ async function main() {
     async (tx) => {
       for (const p of plan) {
         if (!p.rows.length) continue;
-        const cols = p.table === "employees" ? p.cols : p.cols;
+        const cols = p.cols;
         const placeholders = `(${cols.map(() => "?").join(", ")})`;
         for (const r of p.rows) {
           const values = cols.map((c) => (p.table === "employees" && c === "managerId" ? null : convert(r[c], p.types.get(c)!)));
           await tx.$executeRawUnsafe(`INSERT INTO \`${p.table}\` (${cols.map((c) => `\`${c}\``).join(", ")}) VALUES ${placeholders}`, ...values);
+        }
+        if (p.table === "notifications") {
+          // Older rows had no history group: give each its own, so it still appears in history.
+          await tx.$executeRawUnsafe("UPDATE `notifications` SET `batchId` = CONCAT('LEGACY:', `id`) WHERE `batchId` IS NULL");
         }
         if (p.table === "employees") {
           // Self references after every employee exists.

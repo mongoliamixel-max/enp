@@ -8,13 +8,21 @@ import { clearTimelyTokenCache } from "@/server/timely/client";
 import type { RoleCode } from "@/lib/constants";
 
 export async function resetDb() {
-  if (!String(process.env.DATABASE_URL).includes("test.db")) throw new Error("Refusing to wipe a non-test database");
+  const db = String(process.env.DATABASE_URL).split("?")[0].split("/").pop() ?? "";
+  if (!db.endsWith("_test")) throw new Error("Refusing to wipe a non-test database");
   await prisma.$transaction([
+    prisma.attendanceReminderEvent.deleteMany(),
+    prisma.timelyRequestEvent.deleteMany(),
     prisma.taskEvent.deleteMany(),
     prisma.request.deleteMany(),
     prisma.taskAssignee.deleteMany(),
     prisma.task.deleteMany(),
     prisma.notification.deleteMany(),
+    prisma.scheduledNotificationRecipient.deleteMany(),
+    prisma.scheduledNotification.deleteMany(),
+    prisma.jobLock.deleteMany(),
+    prisma.jobRun.deleteMany(),
+    prisma.automationRule.deleteMany(),
     prisma.employeeInvitation.deleteMany(),
     prisma.integrationLog.deleteMany(),
     prisma.syncRun.deleteMany(),
@@ -103,7 +111,7 @@ export function mockFetch(handler: Handler) {
 export const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...headers } });
 
-export const tokenOk = (scopes = ["company:read", "employee:read", "notification:send"]) =>
+export const tokenOk = (scopes = ["company:read", "employee:read", "attendance:read", "notification:send"]) =>
   json(200, { success: true, showMessage: true, message: "Амжилттай", result: { accessToken: "eyJhbGciOiJIUzI1NiJ9.e30.sig-sig-sig", tokenType: "Bearer", expiresIn: 3600, scopes } });
 
 export const sentOk = (extra: Record<string, unknown> = {}) =>

@@ -1,9 +1,22 @@
 // Chooses the real Timely API or the labelled mock, and records connection
-// state (no secrets) for the admin status screen.
+// state (no secrets, no personal data) for the administrator screens.
 import { timelyEnv, timelyMode } from "@/server/env";
+import { prisma } from "@/server/db";
 import { getSettings, setSetting } from "@/server/settings";
-import { fetchCompany, fetchEmployees, getAccessToken, sendNotification, clearTimelyTokenCache, TimelyError, type SendInput, type SendResult } from "@/server/timely/client";
-import { mockTimely } from "@/server/timely/mock";
+import {
+  clearTimelyTokenCache,
+  fetchCompany,
+  fetchEmployeeAttendance,
+  fetchEmployees,
+  fetchRequestTypes,
+  getAccessToken,
+  sendNotification,
+  TimelyError,
+  type SendInput,
+  type SendResult,
+} from "@/server/timely/client";
+import { mockTimely, mockTimelyExtra } from "@/server/timely/mock";
+import { ubDayKey } from "@/lib/format";
 
 export { timelyMode };
 
@@ -19,6 +32,14 @@ export async function timelyEmployees() {
   return isMock() ? mockTimely.employees() : fetchEmployees();
 }
 
+export async function timelyAttendance(workerId: number, dateFrom: string, dateTo = dateFrom) {
+  return isMock() ? mockTimelyExtra.attendance(workerId, dateFrom, dateTo) : fetchEmployeeAttendance(workerId, dateFrom, dateTo);
+}
+
+export async function timelyRequestTypes() {
+  return isMock() ? mockTimelyExtra.requestTypes() : fetchRequestTypes();
+}
+
 export async function timelySend(input: SendInput): Promise<SendResult> {
   return isMock() ? mockTimely.send(input) : sendNotification(input);
 }
@@ -30,6 +51,27 @@ export async function notificationsLive(): Promise<boolean> {
   return (await getSettings())["timely.notificationsActivated"] === "true";
 }
 
+export const REQUIRED_SCOPES = ["company:read", "employee:read", "attendance:read", "notification:send"] as const;
+export type Scope = (typeof REQUIRED_SCOPES)[number];
+
+export const SCOPE_PURPOSE: Record<Scope, string> = {
+  "company:read": "Байгууллагын нэр шалгах",
+  "employee:read": "Ажилтны мэдээлэл шинэчлэх (синк)",
+  "attendance:read": "Ирц шалгаж цаг бүртгэлийн сануулга илгээх",
+  "notification:send": "Timely апп руу мэдэгдэл илгээх",
+};
+
+/** Scopes granted to the key, as last reported by POST /auth/token (mock: all). */
+export async function grantedScopes(): Promise<string[]> {
+  if (isMock()) return [...REQUIRED_SCOPES];
+  const s = (await getSettings())["timely.scopes"];
+  return s ? s.split(",").filter(Boolean) : [];
+}
+
+export async function hasScope(scope: Scope): Promise<boolean> {
+  return (await grantedScopes()).includes(scope);
+}
+
 export type ConnectionTest = {
   ok: boolean;
   mode: "live" | "mock";
@@ -39,9 +81,7 @@ export type ConnectionTest = {
   message: string;
 };
 
-export const REQUIRED_SCOPES = ["company:read", "employee:read", "notification:send"] as const;
-
-/** Token exchange + GET /company. Never returns the key or the token. */
+/** Token exchange (+ GET /company when allowed). Never returns the key or the token. */
 export async function testConnection(): Promise<ConnectionTest> {
   if (isMock()) {
     const c = await mockTimely.company();
@@ -50,10 +90,12 @@ export async function testConnection(): Promise<ConnectionTest> {
   try {
     clearTimelyTokenCache();
     const { scopes } = await getAccessToken(true);
+    const now = new Date().toISOString();
     await setSetting("timely.scopes", scopes.join(","));
+    await setSetting("timely.scopesCheckedAt", now);
     const missing = REQUIRED_SCOPES.filter((s) => !scopes.includes(s));
     const company = scopes.includes("company:read") ? await fetchCompany() : null;
-    await setSetting("timely.lastApiSuccessAt", new Date().toISOString());
+    await setSetting("timely.lastApiSuccessAt", now);
     if (company?.name) await setSetting("timely.companyName", company.name);
     // A successful test clears an auth pause on the notification queue.
     const s = await getSettings();
@@ -62,12 +104,12 @@ export async function testConnection(): Promise<ConnectionTest> {
       await setSetting("timely.notifyPauseReason", "");
     }
     return {
-      ok: missing.length === 0,
+      ok: true,
       mode: "live",
       companyName: company?.name ?? null,
       scopes,
       missingScopes: missing,
-      message: missing.length ? `Холбогдлоо, гэхдээ дутуу эрх: ${missing.join(", ")}` : "Timely-тэй амжилттай холбогдлоо.",
+      message: missing.length ? `Холбогдлоо. Дутуу эрх: ${missing.join(", ")}` : "Timely-тэй амжилттай холбогдлоо. Бүх эрх байна.",
     };
   } catch (e) {
     const message = e instanceof TimelyError ? e.message : "Timely-тэй холбогдоход алдаа гарлаа.";
@@ -75,4 +117,68 @@ export async function testConnection(): Promise<ConnectionTest> {
     await setSetting("timely.lastApiError", message.slice(0, 300));
     return { ok: false, mode: "live", companyName: null, scopes: [], missingScopes: [...REQUIRED_SCOPES], message };
   }
+}
+
+export type AttendanceCheck = {
+  ok: boolean;
+  at: string;
+  date: string;
+  message: string;
+  /** Documented fields actually present in the response (structure only, no values). */
+  fields?: { clockIn: boolean; clockOut: boolean; requests: boolean };
+};
+
+/**
+ * "Ирцийн мэдээлэл шалгах": reads today's attendance of ONE linked active
+ * employee and records only whether the documented fields are present.
+ * Attendance automation refuses to run until this check has succeeded.
+ */
+export async function checkAttendanceAccess(now = new Date()): Promise<AttendanceCheck> {
+  const date = ubDayKey(now);
+  const base = { at: now.toISOString(), date };
+  const save = async (r: AttendanceCheck) => {
+    await setSetting("timely.attendanceCheck", JSON.stringify(r));
+    return r;
+  };
+  if (!isMock() && !(await hasScope("attendance:read"))) {
+    return save({ ...base, ok: false, message: "Түлхүүрт attendance:read эрх алга (эхлээд «Холболт шалгах»)." });
+  }
+  const sample = await prisma.employee.findFirst({
+    where: { isActive: true, employmentStatus: "ACTIVE", timelyEmployeeId: { not: null } },
+    select: { timelyEmployeeId: true },
+    orderBy: { timelySyncedAt: "desc" },
+  });
+  if (!sample?.timelyEmployeeId) return save({ ...base, ok: false, message: "Timely-тэй холбогдсон идэвхтэй ажилтан алга. Эхлээд ажилтны мэдээллийг шинэчилнэ үү." });
+  try {
+    const r = await timelyAttendance(Number(sample.timelyEmployeeId), date);
+    const day = r.days.find((d) => d.date === date);
+    await setSetting("timely.lastApiSuccessAt", now.toISOString());
+    await setSetting("timely.lastAttendanceAt", now.toISOString());
+    if (!day) return save({ ...base, ok: false, message: "Ирцийн хариу ирсэн боловч өнөөдрийн мөр алга. Автомат сануулга энэ ажилтныг алгасна." });
+    return save({
+      ...base,
+      ok: day.requests !== "unknown",
+      fields: { clockIn: true, clockOut: true, requests: day.requests !== "unknown" },
+      message: day.requests === "unknown" ? "Ирцийн хариунд requests талбар алга — чөлөө/хүсэлтийг шалгах боломжгүй тул сануулга идэвхжүүлэхгүй." : "Ирцийн мэдээлэл баримт бичигт заасан бүтэцтэй ирлээ.",
+    });
+  } catch (e) {
+    const message = e instanceof TimelyError ? e.message : "Ирцийн мэдээлэл авахад алдаа гарлаа.";
+    await setSetting("timely.lastApiErrorAt", now.toISOString());
+    await setSetting("timely.lastApiError", `Ирц: ${message}`.slice(0, 300));
+    return save({ ...base, ok: false, message });
+  }
+}
+
+/**
+ * New Timely request notifications need data the public OpenAPI (v1.0.0) does
+ * not provide. Kept here so the administrator sees exactly what is missing.
+ */
+export const REQUEST_AUTOMATION_GAPS = [
+  "Хүсэлтийн жагсаалт (хүлээгдэж буй хүсэлтүүд, тус бүрийн ID, үүссэн огноо) авах endpoint байхгүй.",
+  "Хүсэлтийг батлах хүн (approver / батлах дараалал)-ийг өгөх endpoint байхгүй.",
+  "Ирцийн хариу дахь «requests» талбарын дотоод бүтэц баримтжуулаагүй (\"may evolve\") тул хүсэлтийг найдвартай таних боломжгүй.",
+] as const;
+
+export function requestAutomationSupported(): boolean {
+  return false;
 }

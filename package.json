@@ -6,14 +6,21 @@
   "scripts": {
     "dev": "next dev -p 3000",
     "build": "next build",
-    "start": "next start -p 3000",
+    "start": "node app.js",
+    "start:next": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "db:migrate": "prisma migrate dev",
+    "test:e2e": "tsx scripts/ui-check.ts",
     "db:deploy": "prisma migrate deploy",
+    "db:status": "prisma migrate status",
+    "db:sql": "node scripts/build-database-sql.mjs",
     "db:seed": "tsx prisma/seed.ts",
+    "db:import-sqlite": "tsx scripts/import-sqlite-dev.ts",
+    "jobs:run": "tsx scripts/jobs-run.ts",
+    "jobs:dry-run": "tsx scripts/jobs-run.ts --dry-run",
     "admin:create": "tsx scripts/create-admin.ts",
+    "cleanup:test-users": "tsx scripts/cleanup-test-users.ts",
     "timely:check": "tsx scripts/timely-check.ts",
     "brand:assets": "node scripts/generate-brand-assets.mjs",
     "cap:sync": "cap sync",
@@ -29,8 +36,10 @@
     "@prisma/client": "^6.10.0",
     "bcryptjs": "^3.0.2",
     "next": "^15.5.0",
+    "prisma": "^6.10.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
+    "tsx": "^4.20.0",
     "zod": "^3.25.0"
   },
   "devDependencies": {
@@ -44,10 +53,11 @@
     "@types/react-dom": "^19.1.0",
     "eslint": "^9.30.0",
     "eslint-config-next": "^15.5.0",
-    "prisma": "^6.10.0",
     "tailwindcss": "^4.1.0",
-    "tsx": "^4.20.0",
     "typescript": "^5.8.0",
     "vitest": "^3.2.0"
+  },
+  "engines": {
+    "node": ">=20.9.0"
   }
 }

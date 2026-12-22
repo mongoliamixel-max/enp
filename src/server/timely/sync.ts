@@ -18,6 +18,7 @@ import { isMock, timelyEmployees } from "@/server/timely/service";
 import { TimelyError, type TimelyWorker } from "@/server/timely/client";
 import { deactivateEmployee } from "@/server/employees";
 import { normalizePhone } from "@/lib/format";
+import { acquireLock, releaseLock } from "@/server/locks";
 
 export type SyncReport = {
   ok: boolean;
@@ -39,15 +40,14 @@ export function syncAllowed(): { ok: boolean; message: string } {
   return { ok: true, message: "" };
 }
 
-let syncing = false;
-
 export async function syncEmployees(actorId: string | null, now = new Date()): Promise<SyncReport> {
   const source = isMock() ? "MOCK" : "TIMELY";
   const base: SyncReport = { ok: false, source, complete: false, fetched: 0, created: 0, updated: 0, missing: 0, deactivated: 0, held: 0, invalid: 0, message: "" };
   const allowed = syncAllowed();
   if (!allowed.ok) return { ...base, message: allowed.message };
-  if (syncing) return { ...base, message: "Синк аль хэдийн явагдаж байна." };
-  syncing = true;
+  // Database lock: one sync at a time across the web process and cron.
+  const lock = await acquireLock("employee-sync", 10 * 60_000, now);
+  if (!lock) return { ...base, message: "Синк аль хэдийн явагдаж байна." };
   const run = await prisma.syncRun.create({ data: { source, triggeredById: actorId } });
   try {
     let workers: TimelyWorker[];
@@ -176,6 +176,15 @@ export async function syncEmployees(actorId: string | null, now = new Date()): P
     await prisma.syncRun.update({ where: { id: run.id }, data: { status: "FAILED", message: "Дотоод алдаа", finishedAt: new Date() } });
     throw e;
   } finally {
-    syncing = false;
+    await releaseLock(lock).catch(() => {});
   }
+}
+
+/** Automatic sync is due (admin switch on, env allows it, interval elapsed since the last attempt). */
+export async function autoSyncDue(now = new Date()): Promise<boolean> {
+  const s = await getSettings();
+  if (s["sync.autoEnabled"] !== "true" || !syncAllowed().ok) return false;
+  const minutes = intSetting(s["sync.intervalMinutes"], 15, 5, 7 * 24 * 60);
+  const last = await prisma.syncRun.findFirst({ where: { kind: "EMPLOYEES" }, orderBy: { startedAt: "desc" } });
+  return !last || last.startedAt.getTime() <= now.getTime() - minutes * 60_000;
 }

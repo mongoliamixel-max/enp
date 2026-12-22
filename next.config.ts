@@ -20,6 +20,14 @@ const csp = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // The management area moved from /admin to /management (the route name is
+  // not a security measure: every page and action checks the role on the server).
+  async redirects() {
+    return [
+      { source: "/admin", destination: "/management", permanent: true },
+      { source: "/admin/:path*", destination: "/management", permanent: true },
+    ];
+  },
   productionBrowserSourceMaps: false,
   async headers() {
     return [

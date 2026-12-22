@@ -38,3 +38,34 @@ export const mockTimely = {
     return { ok: true, notificationId: id, recipientCount: input.workerIds.length - unmatched.length, unmatchedWorkerIds: unmatched, duplicate: false, quota: mockQuota };
   },
 };
+
+// ---- attendance (MOCK). Tests set exact days; otherwise a day with no
+// clock-in, no clock-out and no requests is returned for known workers.
+import type { TimelyAttendanceDay, TimelyRequestType } from "@/server/timely/client";
+import { TimelyError } from "@/server/timely/client";
+
+const mockDays = new Map<string, Partial<TimelyAttendanceDay> | "missing" | "error">();
+export const mockAttendance = {
+  set(workerId: number, date: string, day: Partial<TimelyAttendanceDay> | "missing" | "error") {
+    mockDays.set(`${workerId}:${date}`, day);
+  },
+  reset() {
+    mockDays.clear();
+  },
+};
+
+export const mockTimelyExtra = {
+  attendance: async (workerId: number, dateFrom: string, dateTo: string) => {
+    const days: TimelyAttendanceDay[] = [];
+    if (dateFrom === dateTo) {
+      const v = mockDays.get(`${workerId}:${dateFrom}`);
+      if (v === "error") throw new TimelyError("MOCK: Timely түр алдаа", 503, "server");
+      if (v !== "missing") days.push({ date: dateFrom, clockIn: null, clockOut: null, requests: "none", ...(v ?? {}) });
+    }
+    return { workerId, days, invalid: 0 };
+  },
+  requestTypes: async (): Promise<TimelyRequestType[]> => [
+    { id: 1, code: "mock_leave", name: "Чөлөө (туршилт)", groupCode: "unworked" },
+    { id: 2, code: "mock_remote", name: "Зайнаас ажиллах (туршилт)", groupCode: "worked" },
+  ],
+};

@@ -5,6 +5,9 @@
 //   POST /auth/token    {apiKey} -> 1-hour JWT (10 calls/min per key+IP)
 //   GET  /company       scope company:read   (Bearer access token)
 //   GET  /employees     scope employee:read  (Bearer access token)
+//   GET  /employees/attendance  scope attendance:read — one employee, per day:
+//                       documented fields date, clockIn, clockOut, requests
+//   GET  /request-types scope attendance:read — request type codes/groups
 //   POST /notifications scope notification:send; "Authorization: Bearer
 //                       timely_sk_..." (API key directly) or an access token;
 //                       Idempotency-Key header (<=255 chars, kept 24h);
@@ -22,7 +25,7 @@ export class TimelyError extends Error {
   constructor(
     message: string,
     public readonly httpStatus: number | null,
-    public readonly kind: "auth" | "scope" | "rate" | "validation" | "server" | "network" | "config" | "invalid_response",
+    public readonly kind: "auth" | "scope" | "rate" | "validation" | "server" | "network" | "config" | "invalid_response" | "not_found",
     public readonly retryAfterSec?: number,
   ) {
     super(message);
@@ -180,6 +183,7 @@ async function getWithToken(path: string, operation: string): Promise<unknown> {
     if (r.status === 401) throw new TimelyError("Timely нэвтрэлт амжилтгүй (401).", 401, "auth");
     if (r.status === 403) throw new TimelyError("Timely түлхүүрт энэ үйлдлийн эрх (scope) олгогдоогүй байна.", 403, "scope");
     if (r.status === 429) throw new TimelyError("Timely хүсэлтийн хязгаарт хүрлээ. Түр хүлээнэ үү.", 429, "rate", retryAfter(r.headers));
+    if (r.status === 404) throw new TimelyError("Timely-д олдсонгүй (404).", 404, "not_found");
     if (r.status !== 200 || !r.json || r.json.success !== true) {
       throw new TimelyError(`Timely алдаа (HTTP ${r.status}).`, r.status, (r.status ?? 0) >= 500 ? "server" : "validation");
     }
@@ -278,4 +282,80 @@ export async function sendNotification(input: SendInput): Promise<SendResult> {
       if (r.status === 200) return { ok: false, httpStatus: 200, kind: "invalid_response", message: msg || "success=false" };
       return { ok: false, httpStatus: r.status, kind: r.status >= 500 ? "server" : "validation", message: msg || `HTTP ${r.status}` };
   }
+}
+
+// ------------------------------------------------------------------ attendance (attendance:read)
+
+/**
+ * Documented AttendanceDay fields only. `requests` is an engine object whose
+ * inner structure is NOT documented, so it is reduced to: "none" (null, [] or
+ * {}), "present" (anything else) or "unknown" (field missing). Everything
+ * else in the response (register, tinNumber, phone, attdData ...) is dropped.
+ */
+const AttendanceDaySchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}/),
+  clockIn: z.string().nullable().optional(),
+  clockOut: z.string().nullable().optional(),
+  requests: z.unknown().optional(),
+});
+const EmployeeAttendanceSchema = z.object({ workerId: z.number().int(), attendance: z.array(z.unknown()) });
+
+export type RequestsState = "none" | "present" | "unknown";
+export type TimelyAttendanceDay = { date: string; clockIn: string | null; clockOut: string | null; requests: RequestsState };
+
+export function requestsState(day: Record<string, unknown>): RequestsState {
+  if (!("requests" in day)) return "unknown";
+  const v = day.requests;
+  if (v === null) return "none";
+  if (Array.isArray(v)) return v.length ? "present" : "none";
+  if (typeof v === "object") return Object.keys(v as object).length ? "present" : "none";
+  return "unknown";
+}
+
+export function parseAttendanceDays(items: unknown[]): { days: TimelyAttendanceDay[]; invalid: number } {
+  const days: TimelyAttendanceDay[] = [];
+  let invalid = 0;
+  for (const item of items) {
+    const p = AttendanceDaySchema.safeParse(item);
+    if (!p.success) {
+      invalid++;
+      continue;
+    }
+    days.push({
+      date: p.data.date.slice(0, 10),
+      clockIn: p.data.clockIn?.trim() || null,
+      clockOut: p.data.clockOut?.trim() || null,
+      requests: requestsState(item as Record<string, unknown>),
+    });
+  }
+  return { days, invalid };
+}
+
+/** GET /employees/attendance for one worker and a date range (YYYY-MM-DD, Ulaanbaatar time). */
+export async function fetchEmployeeAttendance(workerId: number, dateFrom: string, dateTo: string): Promise<{ workerId: number; days: TimelyAttendanceDay[]; invalid: number }> {
+  const q = new URLSearchParams({ dateFrom, dateTo, workerId: String(workerId) });
+  const res = EmployeeAttendanceSchema.safeParse(await getWithToken(`/employees/attendance?${q}`, "employees/attendance"));
+  if (!res.success) throw new TimelyError("Timely-н хариу баримт бичигтэй тохирохгүй байна (attendance).", 200, "invalid_response");
+  if (res.data.workerId !== workerId) throw new TimelyError("Timely өөр ажилтны ирц буцаалаа.", 200, "invalid_response");
+  return { workerId, ...parseAttendanceDays(res.data.attendance) };
+}
+
+const RequestTypeSchema = z.object({
+  id: z.number().int(),
+  code: z.string(),
+  name: z.string().nullable().optional(),
+  group: z.object({ code: z.string(), name: z.string().nullable().optional() }).nullable().optional(),
+});
+export type TimelyRequestType = { id: number; code: string; name: string | null; groupCode: string | null };
+
+/** GET /request-types — company request types (code is the stable key). */
+export async function fetchRequestTypes(): Promise<TimelyRequestType[]> {
+  const result = await getWithToken("/request-types?lang=mn", "request-types");
+  if (!Array.isArray(result)) throw new TimelyError("Timely-н хариу баримт бичигтэй тохирохгүй байна (request-types).", 200, "invalid_response");
+  const out: TimelyRequestType[] = [];
+  for (const item of result) {
+    const p = RequestTypeSchema.safeParse(item);
+    if (p.success) out.push({ id: p.data.id, code: p.data.code, name: p.data.name ?? null, groupCode: p.data.group?.code ?? null });
+  }
+  return out;
 }
