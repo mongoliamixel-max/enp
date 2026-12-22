@@ -1,0 +1,81 @@
+// Central, validated access to environment configuration. Values are read on
+// every call (so tests can change process.env) and secrets are never logged.
+// Nothing here is ever sent to the browser (no NEXT_PUBLIC_ variables).
+
+const bool = (v: string | undefined, dflt = false) => (v === undefined || v === "" ? dflt : v === "true");
+
+export function appConfig() {
+  return {
+    appName: process.env.APP_NAME || "Mixel To-Do",
+    appEnv: process.env.APP_ENV || (process.env.NODE_ENV === "production" ? "production" : "development"),
+    appUrl: (process.env.APP_URL || "http://localhost:3000").replace(/\/+$/, ""),
+    appSecret: process.env.APP_SECRET || "",
+  };
+}
+
+export function isProduction() {
+  return appConfig().appEnv === "production" || process.env.NODE_ENV === "production";
+}
+
+export function timelyEnv() {
+  const apiKey = (process.env.TIMELY_API_KEY || "").trim();
+  return {
+    baseUrl: (process.env.TIMELY_API_BASE_URL || "https://api.timely.mn/openapi").replace(/\/+$/, ""),
+    apiKey,
+    /** Upper bound for real notifications; an administrator must still activate them. */
+    notificationsEnabled: bool(process.env.TIMELY_NOTIFICATIONS_ENABLED),
+    employeeSyncEnabled: bool(process.env.TIMELY_EMPLOYEE_SYNC_ENABLED),
+    /** Built-in mock Timely service. Defaults to on when no API key is configured. */
+    mock: bool(process.env.TIMELY_MOCK, !apiKey),
+  };
+}
+
+/** "live" talks to api.timely.mn; "mock" uses the labelled in-process mock service. */
+export function timelyMode(): "live" | "mock" {
+  const t = timelyEnv();
+  return t.apiKey && !t.mock ? "live" : "mock";
+}
+
+/** Remove known secrets from any text before it is logged or shown. */
+export function redact(text: string): string {
+  let out = text;
+  for (const secret of [process.env.TIMELY_API_KEY, process.env.APP_SECRET, process.env.CRON_SECRET]) {
+    if (secret && secret.length >= 6) out = out.split(secret).join("[REDACTED]");
+  }
+  return out
+    .replace(/timely_sk_[A-Za-z0-9_-]+/g, "timely_sk_[REDACTED]")
+    .replace(/Bearer\s+[A-Za-z0-9._-]{12,}/g, "Bearer [REDACTED]")
+    .replace(/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+/g, "[JWT_REDACTED]");
+}
+
+export type EnvIssue = { level: "error" | "warn"; message: string };
+
+const LEGACY_VARS = [
+  "VIBER_MODE", "VIBER_API_ENABLED", "VIBER_AUTH_TOKEN", "VIBER_BOT_URI", "VIBER_WEBHOOK_URL", "VIBER_BOT_NAME",
+  "VIBER_BOT_AVATAR", "VIBER_API_BASE_URL", "VIBER_TEST_MODE", "VIBER_TEST_RECIPIENT_LIMIT", "TIMELY_MODE",
+  "TIMELY_API_ENABLED", "TIMELY_API_TOKEN", "TIMELY_APP_URL", "ATTENDANCE_AUTOMATION_ENABLED", "AI_ENABLED",
+];
+
+/** Startup validation. Errors are fatal in production; warnings are printed. */
+export function validateEnv(): EnvIssue[] {
+  const issues: EnvIssue[] = [];
+  const prod = isProduction();
+  const err = (m: string) => issues.push({ level: prod ? "error" : "warn", message: m });
+  if (!process.env.DATABASE_URL) issues.push({ level: "error", message: "DATABASE_URL тохируулаагүй" });
+  if (appConfig().appSecret.length < 32) err("APP_SECRET 32-оос дээш тэмдэгт байх ёстой (идэвхжүүлэх кодын hash-д ашиглана)");
+  if (prod && !/^https:\/\//.test(appConfig().appUrl)) err("Production орчинд APP_URL нь https:// хаяг байх ёстой");
+  const t = timelyEnv();
+  if (t.apiKey && !t.apiKey.startsWith("timely_sk_")) issues.push({ level: "warn", message: "TIMELY_API_KEY нь timely_sk_ угтвартай байх ёстой" });
+  if (t.notificationsEnabled && !t.apiKey) issues.push({ level: "warn", message: "TIMELY_NOTIFICATIONS_ENABLED=true боловч TIMELY_API_KEY хоосон" });
+  const legacy = LEGACY_VARS.filter((k) => process.env[k] !== undefined && process.env[k] !== "");
+  if (legacy.length) issues.push({ level: "warn", message: `Ашиглагдахаа больсон хувьсагчид (устгаж болно): ${legacy.join(", ")}` });
+  return issues;
+}
+
+/** Secret used to hash activation codes. Falls back to a fixed dev-only value outside production. */
+export function hashingSecret(): string {
+  const s = appConfig().appSecret;
+  if (s.length >= 32) return s;
+  if (process.env.NODE_ENV === "production") throw new Error("APP_SECRET is required in production");
+  return "mixel-dev-only-secret-do-not-use-in-production";
+}

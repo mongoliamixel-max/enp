@@ -1,0 +1,23 @@
+import Link from "next/link";
+
+export function PageHeader({ title, back, action, subtitle }: { title: string; back?: string; action?: React.ReactNode; subtitle?: string }) {
+  return (
+    <div className="mb-4">
+      {back && (
+        <Link href={back} className="-ml-2 mb-1 inline-flex min-h-11 items-center gap-1 rounded-[8px] px-2 text-[15px] font-semibold text-muted-foreground hover:bg-white">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="m15 18-6-6 6-6" />
+          </svg>
+          Буцах
+        </Link>
+      )}
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-[22px] font-bold leading-tight">{title}</h1>
+          {subtitle && <p className="mt-1 text-[15px] text-muted-foreground">{subtitle}</p>}
+        </div>
+        {action}
+      </div>
+    </div>
+  );
+}

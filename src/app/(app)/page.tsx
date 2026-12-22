@@ -1,0 +1,93 @@
+import Link from "next/link";
+import { requireUser } from "@/server/auth";
+import { isManager } from "@/server/access";
+import { homeData } from "@/server/tasks";
+import { MyTaskCard, ManagedTaskCard } from "@/components/task-card";
+import { SectionTitle } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/alert";
+import { LinkButton } from "@/components/ui/button";
+import { firstNameOf, formatToday } from "@/lib/format";
+
+export const metadata = { title: "Нүүр" };
+
+function Stat({ label, value, href, highlight }: { label: string; value: number; href: string; highlight?: boolean }) {
+  return (
+    <Link href={href} className="flex min-h-20 flex-col justify-center rounded-[var(--radius-lg)] border border-border bg-white px-3 py-2">
+      <span className={highlight && value > 0 ? "text-2xl font-bold text-primary" : "text-2xl font-bold"}>{value}</span>
+      <span className="text-[14px] leading-tight text-muted-foreground">{label}</span>
+    </Link>
+  );
+}
+
+export default async function HomePage() {
+  const user = await requireUser();
+  const manager = isManager(user);
+  const d = await homeData(user);
+  const nothing = !d.urgent.length && !d.rest.length;
+  return (
+    <>
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-[22px] font-bold">Сайн байна уу, {firstNameOf(user)}</h1>
+          <p className="text-[15px] text-muted-foreground">{formatToday(new Date())}</p>
+        </div>
+      </div>
+
+      {manager && (
+        <LinkButton href="/tasks/new" className="mb-4 w-full">
+          + Шинэ даалгавар
+        </LinkButton>
+      )}
+
+      <div className="grid grid-cols-3 gap-2">
+        <Stat label="Шинэ" value={d.counts.new} href="/tasks" highlight />
+        <Stat label="Хийж байна" value={d.counts.inProgress + d.counts.accepted} href="/tasks" />
+        <Stat label="7 хоногт дууссан" value={d.counts.doneWeek} href="/tasks?filter=done" />
+      </div>
+
+      {manager && d.pendingRequests > 0 && (
+        <Link href="/requests" className="mt-4 flex min-h-14 items-center justify-between rounded-[var(--radius-lg)] border border-primary/30 bg-primary-soft px-4 font-semibold text-primary">
+          <span>Танаас шийдвэр хүлээж буй хүсэлт</span>
+          <span className="rounded-full bg-primary px-2.5 py-0.5 text-white">{d.pendingRequests}</span>
+        </Link>
+      )}
+
+      {d.urgent.length > 0 && (
+        <>
+          <SectionTitle count={d.urgent.length}>Яаралтай</SectionTitle>
+          <div className="space-y-3">
+            {d.urgent.map((a) => (
+              <MyTaskCard key={a.id} a={a} />
+            ))}
+          </div>
+        </>
+      )}
+
+      <SectionTitle count={d.rest.length || undefined} action={<Link href="/tasks" className="inline-flex min-h-11 items-center px-1 text-[15px] font-semibold text-primary">Бүгд</Link>}>
+        Миний ажлууд
+      </SectionTitle>
+      {nothing ? (
+        <EmptyState title="Одоогоор хийх ажил алга" text="Шинэ даалгавар ирэхэд Timely апп-аар мэдэгдэл очно." />
+      ) : d.rest.length ? (
+        <div className="space-y-3">
+          {d.rest.map((a) => (
+            <MyTaskCard key={a.id} a={a} />
+          ))}
+        </div>
+      ) : (
+        <p className="text-[15px] text-muted-foreground">Бусад ажил алга.</p>
+      )}
+
+      {manager && d.review.length > 0 && (
+        <>
+          <SectionTitle count={d.review.length}>Хянах ажлууд</SectionTitle>
+          <div className="space-y-3">
+            {d.review.slice(0, 5).map((t) => (
+              <ManagedTaskCard key={t.id} t={t} />
+            ))}
+          </div>
+        </>
+      )}
+    </>
+  );
+}

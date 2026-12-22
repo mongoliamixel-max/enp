@@ -1,0 +1,687 @@
+// Mixel To-Do — internal task management. Timely is the employee source and
+// the only external notification channel.
+// Local development uses SQLite. To move to PostgreSQL change the provider,
+// point DATABASE_URL at it and regenerate migrations (see README.md).
+// Enumerated values are strings validated in src/lib/constants.ts.
+//
+// IMPORTANT: models in the "LEGACY" section belong to the retired Viber
+// chatbot. They are kept ONLY so that existing data is preserved; the active
+// application never reads or writes them. Removing them from this file would
+// make the next `prisma migrate dev` drop those tables — don't.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================ ORGANIZATION
+
+model Department {
+  id               String         @id @default(uuid())
+  name             String         @unique
+  code             String         @unique
+  timelyDivisionId Int?           @unique // Timely division.id (synced)
+  isActive         Boolean        @default(true)
+  createdAt        DateTime       @default(now())
+  employees        Employee[]
+  managerScopes    ManagerScope[]
+
+  @@map("departments")
+}
+
+model Role {
+  id        String         @id @default(uuid())
+  code      String         @unique // SYSTEM_ADMIN | MANAGER | EMPLOYEE
+  name      String
+  employees EmployeeRole[]
+
+  @@map("roles")
+}
+
+model EmployeeRole {
+  employeeId String
+  roleId     String
+  createdAt  DateTime @default(now())
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  role       Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([employeeId, roleId])
+  @@index([roleId])
+  @@map("employee_roles")
+}
+
+// Departments a MANAGER may assign work in (plus their direct reports).
+model ManagerScope {
+  employeeId   String
+  departmentId String
+  createdAt    DateTime   @default(now())
+  employee     Employee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+
+  @@id([employeeId, departmentId])
+  @@index([departmentId])
+  @@map("manager_scopes")
+}
+
+model Employee {
+  id                 String      @id @default(uuid())
+  employeeCode       String      @unique
+  fullName           String
+  firstName          String?
+  lastName           String?
+  phone              String? // only for account verification / login name
+  email              String?     @unique
+  loginName          String?     @unique // chosen at activation (default: phone digits)
+  departmentId       String?
+  position           String?
+  isActive           Boolean     @default(true) // false => no access at all
+  managerId          String?
+  employmentStatus   String      @default("ACTIVE") // ACTIVE | SUSPENDED | TERMINATED
+  dataSource         String      @default("MANUAL") // MANUAL | TIMELY | MOCK
+  timelyEmployeeId   String?     @unique // Timely workerId (internal only, never shown)
+  timelyStatusLabel  String? // Timely employmentStatus label (Mongolian)
+  timelyLastSeenAt   DateTime?
+  timelyMissingCount Int         @default(0) // consecutive complete syncs without this worker
+  timelySyncedAt     DateTime?
+  passwordHash       String?
+  activatedAt        DateTime?
+  failedLoginCount   Int         @default(0)
+  lockedUntil        DateTime?
+  lastActivityAt     DateTime?
+  deactivatedAt      DateTime?
+  deactivationReason String?
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+  department         Department? @relation(fields: [departmentId], references: [id])
+  manager            Employee?   @relation("Manager", fields: [managerId], references: [id])
+  reports            Employee[]  @relation("Manager")
+
+  roles              EmployeeRole[]
+  managerScopes      ManagerScope[]
+  sessions           Session[]
+  invitations        EmployeeInvitation[]
+  invitationsCreated EmployeeInvitation[] @relation("InvitationCreator")
+  notifications      Notification[]
+  requestsMade       Request[]            @relation("Requester")
+  requestsReceived   Request[]            @relation("RequestRecipient")
+  requestsDecided    Request[]            @relation("RequestDecider")
+  tasksCreated       Task[]
+  taskAssignments    TaskAssignee[]
+  taskEvents         TaskEvent[]
+  auditLogs          AuditLog[]
+
+  // legacy (retained data only)
+  timelyFullTime        Boolean?
+  attendanceReminders   Boolean                 @default(true)
+  isTestParticipant     Boolean                 @default(false)
+  viberAccount          ViberAccount?           @relation("LinkedAccount")
+  discrepancies         AttendanceDiscrepancy[]
+  discrepanciesReviewed AttendanceDiscrepancy[] @relation("DiscrepancyReviewer")
+  attendanceRecords     AttendanceRecord[]
+  mockAttendance        TimelyMockAttendance[]
+  messagesSent          Message[]
+  messagesReceived      MessageRecipient[]
+  pollsCreated          Poll[]
+  pollRecipients        PollRecipient[]
+  responses             Response[]
+  botMessages           BotMessage[]
+
+  @@index([departmentId])
+  @@index([isActive])
+  @@index([managerId])
+  @@map("employees")
+}
+
+model Session {
+  id         String   @id @default(uuid())
+  tokenHash  String   @unique
+  employeeId String
+  expiresAt  DateTime
+  lastSeenAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+  userAgent  String?
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+  @@map("sessions")
+}
+
+// Single-use, expiring account activation code issued by a SYSTEM_ADMIN.
+// Only an HMAC of the code is stored.
+model EmployeeInvitation {
+  id                 String    @id @default(uuid())
+  employeeId         String
+  codeHash           String    @unique
+  purpose            String    @default("ACTIVATE") // ACTIVATE | RESET (legacy: REGISTER | RELINK)
+  createdById        String?
+  expiresAt          DateTime
+  usedAt             DateTime?
+  usedBySubscriberId String? // legacy
+  revokedAt          DateTime?
+  revokeReason       String?
+  createdAt          DateTime  @default(now())
+  employee           Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  createdBy          Employee? @relation("InvitationCreator", fields: [createdById], references: [id])
+
+  @@index([employeeId])
+  @@map("employee_invitations")
+}
+
+// ============================================================ TASKS
+
+model Task {
+  id           String         @id @default(uuid())
+  code         String         @unique
+  title        String
+  description  String?
+  creatorId    String
+  deadline     DateTime?
+  status       String         @default("ACTIVE") // ACTIVE | CANCELLED (legacy: OPEN | DONE)
+  cancelledAt  DateTime?
+  cancelReason String?
+  completedAt  DateTime?
+  isTest       Boolean        @default(false)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  creator      Employee       @relation(fields: [creatorId], references: [id])
+  assignees    TaskAssignee[]
+  events       TaskEvent[]
+  requests     Request[]
+
+  @@index([status])
+  @@index([deadline])
+  @@index([creatorId])
+  @@map("tasks")
+}
+
+// One row per assigned employee; each person moves through the statuses
+// NEW -> ACCEPTED -> IN_PROGRESS -> DONE (or CANCELLED). Overdue is derived.
+model TaskAssignee {
+  id             String    @id @default(uuid())
+  taskId         String
+  employeeId     String
+  status         String    @default("NEW") // NEW | ACCEPTED | IN_PROGRESS | DONE | CANCELLED
+  dueAt          DateTime? // personal deadline (task deadline, or an approved extension)
+  respondedAt    DateTime? // legacy
+  acceptedAt     DateTime?
+  startedAt      DateTime?
+  completedAt    DateTime?
+  completionNote String?
+  reviewStatus   String? // null | APPROVED | RETURNED
+  reviewNote     String?
+  reviewedAt     DateTime?
+  reviewedById   String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
+  task           Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  employee       Employee  @relation(fields: [employeeId], references: [id])
+  requests       Request[]
+
+  @@unique([taskId, employeeId])
+  @@index([employeeId, status])
+  @@index([status, dueAt])
+  @@map("task_assignees")
+}
+
+// Basic task history (who did what, when).
+model TaskEvent {
+  id         String   @id @default(uuid())
+  taskId     String
+  assigneeId String?
+  actorId    String?
+  action     String // CREATED | UPDATED | CANCELLED | ACCEPTED | STARTED | COMPLETED | APPROVED | RETURNED | EXTENDED
+  fromStatus String?
+  toStatus   String?
+  note       String?
+  createdAt  DateTime @default(now())
+  task       Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  actor      Employee? @relation(fields: [actorId], references: [id])
+
+  @@index([taskId, createdAt])
+  @@map("task_events")
+}
+
+// Work-related requests only (attendance/leave stay in Timely).
+model Request {
+  id             String        @id @default(uuid())
+  code           String        @unique
+  type           String        @default("ISSUE") // EXTEND_DEADLINE | CHANGE_TASK | ISSUE (legacy: GENERAL)
+  body           String
+  requesterId    String
+  recipientId    String // the manager who decides
+  taskId         String?
+  assigneeId     String? // TaskAssignee row the request is about
+  requestedDueAt DateTime?
+  status         String        @default("PENDING") // PENDING | APPROVED | REJECTED | CANCELLED
+  decidedAt      DateTime?
+  decidedById    String?
+  decisionNote   String?
+  isTest         Boolean       @default(false)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  requester      Employee      @relation("Requester", fields: [requesterId], references: [id])
+  recipient      Employee      @relation("RequestRecipient", fields: [recipientId], references: [id])
+  decidedBy      Employee?     @relation("RequestDecider", fields: [decidedById], references: [id])
+  task           Task?         @relation(fields: [taskId], references: [id])
+  assignee       TaskAssignee? @relation(fields: [assigneeId], references: [id])
+
+  @@index([status])
+  @@index([requesterId])
+  @@index([recipientId, status])
+  @@index([taskId])
+  @@map("requests")
+}
+
+// ============================================================ NOTIFICATIONS
+
+// Durable outbox for Timely notifications: one row per recipient. Rows with the
+// same title/body that become due together are sent as ONE Timely request
+// (sendBatchId) with a stable Idempotency-Key, so retries never duplicate.
+model Notification {
+  id             String    @id @default(uuid())
+  eventType      String // TASK_ASSIGNED | TASK_DUE_SOON | TASK_OVERDUE | ... | TEST
+  source         String // AUTOMATION | MANUAL | SYSTEM | TEST
+  channel        String    @default("LEGACY") // TIMELY (legacy rows: LEGACY)
+  employeeId     String
+  title          String
+  body           String
+  templateKey    String?
+  // QUEUED | SENDING | SENT | SIMULATED | FAILED | SKIPPED | CANCELLED
+  status         String    @default("QUEUED")
+  statusNote     String?
+  dedupeKey      String?   @unique
+  batchId        String?
+  sendBatchId    String?
+  idempotencyKey String?
+  entityType     String?
+  entityId       String?
+  attempts       Int       @default(0)
+  nextAttemptAt  DateTime?
+  lockedUntil    DateTime?
+  retryable      Boolean   @default(false)
+  httpStatus     Int?
+  providerId     String? // Timely notificationId
+  isSimulated    Boolean   @default(false)
+  sentAt         DateTime?
+  createdById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  employee       Employee  @relation(fields: [employeeId], references: [id])
+  messages       BotMessage[] // legacy
+
+  @@index([eventType, createdAt])
+  @@index([employeeId, createdAt])
+  @@index([status, nextAttemptAt])
+  @@index([sendBatchId])
+  @@index([batchId])
+  @@map("notifications")
+}
+
+// ============================================================ SYNC / MONITORING
+
+model SyncRun {
+  id            String    @id @default(uuid())
+  kind          String    @default("EMPLOYEES")
+  source        String // TIMELY | MOCK
+  status        String    @default("RUNNING") // RUNNING | SUCCESS | PARTIAL | FAILED
+  complete      Boolean   @default(false) // the full list was received and validated
+  fetched       Int       @default(0)
+  created       Int       @default(0)
+  updated       Int       @default(0)
+  missing       Int       @default(0)
+  deactivated   Int       @default(0)
+  held          Int       @default(0) // deactivations held back by the safety guard
+  invalid       Int       @default(0)
+  message       String?
+  triggeredById String?
+  startedAt     DateTime  @default(now())
+  finishedAt    DateTime?
+
+  @@index([kind, startedAt])
+  @@map("sync_runs")
+}
+
+// Technical log of external API calls and integration errors (no secrets).
+model IntegrationLog {
+  id          String   @id @default(uuid())
+  integration String // TIMELY | SYSTEM (legacy: VIBER)
+  operation   String
+  level       String // INFO | WARN | ERROR
+  message     String
+  httpStatus  Int?
+  durationMs  Int?
+  details     String?
+  createdAt   DateTime @default(now())
+
+  @@index([integration, createdAt])
+  @@index([level, createdAt])
+  @@map("integration_logs")
+}
+
+model SystemSetting {
+  key         String   @id
+  value       String
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+
+  @@map("system_settings")
+}
+
+model AuditLog {
+  id         String    @id @default(uuid())
+  actorId    String?
+  action     String
+  entityType String
+  entityId   String?
+  details    String?
+  createdAt  DateTime  @default(now())
+  actor      Employee? @relation(fields: [actorId], references: [id])
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+// ============================================================ LEGACY (retired Viber chatbot — data retained, not used)
+
+model ViberAccount {
+  id              String    @id @default(uuid())
+  subscriberId    String    @unique
+  name            String?
+  avatar          String?
+  language        String?
+  country         String?
+  apiVersion      Int?
+  isSimulated     Boolean   @default(false)
+  subscribed      Boolean   @default(false)
+  employeeId      String?   @unique
+  verifiedAt      DateTime?
+  verifiedVia     String?
+  failedCodeCount Int       @default(0)
+  lockedUntil     DateTime?
+  subscribedAt    DateTime?
+  unsubscribedAt  DateTime?
+  linkedAt        DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  employee        Employee? @relation("LinkedAccount", fields: [employeeId], references: [id])
+
+  @@map("viber_accounts")
+}
+
+model ConversationState {
+  subscriberId String   @id
+  state        String   @default("IDLE")
+  data         String   @default("{}")
+  updatedAt    DateTime @updatedAt
+
+  @@map("conversation_states")
+}
+
+model Message {
+  id         String             @id @default(uuid())
+  code       String             @unique
+  body       String
+  senderId   String
+  isTest     Boolean            @default(false)
+  createdAt  DateTime           @default(now())
+  sender     Employee           @relation(fields: [senderId], references: [id])
+  recipients MessageRecipient[]
+
+  @@index([senderId])
+  @@map("messages")
+}
+
+model MessageRecipient {
+  id             String    @id @default(uuid())
+  messageId      String
+  employeeId     String
+  acknowledgedAt DateTime?
+  message        Message   @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  employee       Employee  @relation(fields: [employeeId], references: [id])
+
+  @@unique([messageId, employeeId])
+  @@index([employeeId])
+  @@map("message_recipients")
+}
+
+model Poll {
+  id         String          @id @default(uuid())
+  code       String          @unique
+  question   String
+  creatorId  String
+  status     String          @default("OPEN")
+  isTest     Boolean         @default(false)
+  createdAt  DateTime        @default(now())
+  closedAt   DateTime?
+  creator    Employee        @relation(fields: [creatorId], references: [id])
+  options    PollOption[]
+  recipients PollRecipient[]
+
+  @@map("polls")
+}
+
+model PollOption {
+  id       String          @id @default(uuid())
+  pollId   String
+  label    String
+  position Int
+  poll     Poll            @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  votes    PollRecipient[]
+
+  @@index([pollId])
+  @@map("poll_options")
+}
+
+model PollRecipient {
+  id         String      @id @default(uuid())
+  pollId     String
+  employeeId String
+  optionId   String?
+  votedAt    DateTime?
+  poll       Poll        @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  employee   Employee    @relation(fields: [employeeId], references: [id])
+  option     PollOption? @relation(fields: [optionId], references: [id])
+
+  @@unique([pollId, employeeId])
+  @@index([employeeId])
+  @@map("poll_recipients")
+}
+
+model Response {
+  id          String   @id @default(uuid())
+  entityType  String
+  entityId    String
+  responderId String
+  action      String
+  body        String?
+  createdAt   DateTime @default(now())
+  responder   Employee @relation(fields: [responderId], references: [id])
+
+  @@index([entityType, entityId])
+  @@index([responderId])
+  @@map("responses")
+}
+
+model BotMessage {
+  id             String                      @id @default(uuid())
+  subscriberId   String
+  employeeId     String?
+  channel        String
+  kind           String
+  text           String
+  payload        String
+  entityType     String?
+  entityId       String?
+  messageToken   String?                     @unique
+  status         String
+  error          String?
+  errorCode      Int?
+  retryable      Boolean                     @default(false)
+  purpose        String                      @default("CONVERSATION")
+  notificationId String?
+  attempts       Int                         @default(0)
+  nextAttemptAt  DateTime?
+  lockedUntil    DateTime?
+  billingStatus  Int?
+  submittedAt    DateTime?
+  createdAt      DateTime                    @default(now())
+  deliveredAt    DateTime?
+  seenAt         DateTime?
+  employee       Employee?                   @relation(fields: [employeeId], references: [id])
+  notification   Notification?               @relation(fields: [notificationId], references: [id])
+  events         NotificationDeliveryEvent[]
+
+  @@index([subscriberId, createdAt])
+  @@index([status, nextAttemptAt])
+  @@index([entityType, entityId])
+  @@index([notificationId])
+  @@map("bot_messages")
+}
+
+model ViberWebhookEvent {
+  id             String    @id @default(uuid())
+  source         String
+  event          String
+  subscriberId   String?
+  dedupeKey      String    @unique
+  messageToken   String?
+  signatureValid Boolean
+  payload        String
+  status         String    @default("PENDING")
+  attempts       Int       @default(0)
+  lockedUntil    DateTime?
+  processedAt    DateTime?
+  error          String?
+  createdAt      DateTime  @default(now())
+
+  @@index([status, createdAt])
+  @@index([subscriberId, createdAt])
+  @@map("viber_webhook_events")
+}
+
+model NotificationDeliveryEvent {
+  id             String     @id @default(uuid())
+  botMessageId   String
+  notificationId String?
+  status         String
+  detail         String?
+  createdAt      DateTime   @default(now())
+  botMessage     BotMessage @relation(fields: [botMessageId], references: [id], onDelete: Cascade)
+
+  @@index([botMessageId])
+  @@index([notificationId])
+  @@map("notification_delivery_events")
+}
+
+model NotificationTemplate {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  name        String
+  eventType   String
+  body        String
+  enabled     Boolean  @default(true)
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+
+  @@map("notification_templates")
+}
+
+model NotificationSchedule {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  name        String
+  checkType   String
+  isRecheck   Boolean  @default(false)
+  time        String
+  weekdays    String   @default("1,2,3,4,5")
+  enabled     Boolean  @default(true)
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+
+  @@map("notification_schedules")
+}
+
+model AttendanceRecord {
+  id          String   @id @default(uuid())
+  employeeId  String
+  date        String
+  source      String
+  clockIn     String?
+  clockOut    String?
+  hasRequests Boolean  @default(false)
+  onLeave     Boolean  @default(false)
+  fetchedAt   DateTime @default(now())
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, date, source])
+  @@index([date])
+  @@map("attendance_records")
+}
+
+model AttendanceSyncRun {
+  id            String    @id @default(uuid())
+  kind          String
+  source        String
+  scheduleKey   String?
+  status        String    @default("RUNNING")
+  itemCount     Int       @default(0)
+  errorCount    Int       @default(0)
+  sentCount     Int       @default(0)
+  message       String?
+  triggeredById String?
+  startedAt     DateTime  @default(now())
+  finishedAt    DateTime?
+
+  @@index([kind, startedAt])
+  @@map("attendance_sync_runs")
+}
+
+model TimelyMockAttendance {
+  id         String   @id @default(uuid())
+  employeeId String
+  date       String
+  clockIn    String?
+  clockOut   String?
+  onLeave    Boolean  @default(false)
+  hasRequest Boolean  @default(false)
+  updatedAt  DateTime @updatedAt
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, date])
+  @@map("timely_mock_attendance")
+}
+
+model AttendanceDiscrepancy {
+  id           String    @id @default(uuid())
+  employeeId   String
+  date         String
+  checkType    String
+  explanation  String
+  status       String    @default("NEW")
+  reviewedById String?
+  reviewNote   String?
+  reviewedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  employee     Employee  @relation(fields: [employeeId], references: [id])
+  reviewedBy   Employee? @relation("DiscrepancyReviewer", fields: [reviewedById], references: [id])
+
+  @@index([status, createdAt])
+  @@map("attendance_discrepancies")
+}
+
+model Reminder {
+  id         String   @id @default(uuid())
+  kind       String
+  dedupeKey  String   @unique
+  employeeId String?
+  entityType String?
+  entityId   String?
+  sentAt     DateTime @default(now())
+
+  @@map("reminders")
+}

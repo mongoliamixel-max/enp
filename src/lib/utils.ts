@@ -1,0 +1,4 @@
+/** Join class names, skipping falsy values (shadcn-style `cn`, without extra deps). */
+export function cn(...parts: (string | false | null | undefined)[]): string {
+  return parts.filter(Boolean).join(" ");
+}

@@ -1,0 +1,263 @@
+"use server";
+// SYSTEM_ADMIN actions. Every action re-checks the role on the server.
+import { redirect } from "next/navigation";
+import type { ActionState } from "@/lib/action-state";
+import { prisma } from "@/server/db";
+import { audit } from "@/server/audit";
+import { guardMutation, requireUser } from "@/server/auth";
+import { AccessError, isAdmin } from "@/server/access";
+import { issueActivationCode } from "@/server/activation";
+import { deactivateEmployee, reactivateEmployee, setDirectManager, setManagerScope, setRoles } from "@/server/employees";
+import { getAllowlist, NOTIFY_TEST_LIMIT, setSetting } from "@/server/settings";
+import { testConnection } from "@/server/timely/service";
+import { syncEmployees } from "@/server/timely/sync";
+import { dispatchNotifications, enqueue, retryNotification } from "@/server/notifications/outbox";
+import { timelyEnv } from "@/server/env";
+import { DomainError, withUniqueCode } from "@/server/tasks";
+import { normalizePhone } from "@/lib/format";
+import { run, str } from "@/app/actions/run";
+
+async function admin() {
+  const u = await requireUser();
+  if (!isAdmin(u)) {
+    await audit(u.id, "ACCESS_DENIED", "ROLE", "SYSTEM_ADMIN");
+    throw new AccessError();
+  }
+  guardMutation(u);
+  return u;
+}
+
+const ADMIN_PATHS = ["/admin", "/admin/employees", "/admin/notifications", "/admin/logs", "/admin/departments"];
+
+// ------------------------------------------------------------------ Timely
+
+export async function testConnectionAction(_: ActionState): Promise<ActionState> {
+  return run(async () => {
+    const a = await admin();
+    const r = await testConnection();
+    await audit(a.id, "TIMELY_CONNECTION_TEST", "INTEGRATION", "TIMELY", { ok: r.ok, mode: r.mode });
+    if (!r.ok) throw new DomainError(r.message);
+    return r.companyName ? `${r.message} (${r.companyName})` : r.message;
+  }, ADMIN_PATHS);
+}
+
+export async function syncEmployeesAction(_: ActionState): Promise<ActionState> {
+  return run(async () => {
+    const a = await admin();
+    const r = await syncEmployees(a.id);
+    if (!r.ok) throw new DomainError(r.message);
+    const extra = [r.deactivated ? `${r.deactivated} хандалт хаасан` : "", r.held ? `${r.held} хандалтыг шалгахаар үлдээсэн` : ""].filter(Boolean).join(", ");
+    return extra ? `${r.message} ${extra}.` : r.message;
+  }, ADMIN_PATHS);
+}
+
+export async function saveSyncSettingsAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const a = await admin();
+    const n = (k: string, min: number, max: number, d: number) => {
+      const v = parseInt(str(fd, k), 10);
+      return String(Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : d);
+    };
+    await setSetting("sync.autoEnabled", fd.get("autoEnabled") === "on" ? "true" : "false", a.id);
+    await setSetting("sync.autoDeactivate", fd.get("autoDeactivate") === "on" ? "true" : "false", a.id);
+    await setSetting("sync.intervalHours", n("intervalHours", 1, 168, 24), a.id);
+    await setSetting("sync.missingThreshold", n("missingThreshold", 1, 10, 2), a.id);
+    await setSetting("notify.dueSoonHours", n("dueSoonHours", 1, 168, 24), a.id);
+    await audit(a.id, "SETTINGS_CHANGED", "SETTINGS", "sync");
+    return "Тохиргоог хадгаллаа.";
+  }, ADMIN_PATHS);
+}
+
+// ------------------------------------------------------------------ employees
+
+export type CodeState = { ok: boolean; message: string; code?: string; expiresAt?: string } | null;
+
+export async function issueCodeAction(employeeId: string, _: CodeState): Promise<CodeState> {
+  try {
+    const a = await admin();
+    const r = await issueActivationCode(employeeId, a.id);
+    return { ok: true, message: r.purpose === "RESET" ? "Нууц үг сэргээх код" : "Идэвхжүүлэх код", code: r.code, expiresAt: r.expiresAt.toISOString() };
+  } catch (e) {
+    return { ok: false, message: e instanceof DomainError || e instanceof AccessError ? e.message : "Алдаа гарлаа. Дахин оролдоно уу." };
+  }
+}
+
+export async function setRolesAction(employeeId: string, _: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const a = await admin();
+    await setRoles(employeeId, a.id, fd.getAll("roles").map(String));
+    return "Эрхийг хадгаллаа.";
+  }, [...ADMIN_PATHS, `/admin/employees/${employeeId}`]);
+}
+
+export async function setScopeAction(employeeId: string, _: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const a = await admin();
+    await setManagerScope(employeeId, a.id, fd.getAll("departments").map(String));
+    return "Хариуцах хэлтсийг хадгаллаа.";
+  }, [`/admin/employees/${employeeId}`]);
+}
+
+export async function setManagerAction(employeeId: string, _: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const a = await admin();
+    await setDirectManager(employeeId, a.id, str(fd, "managerId") || null);
+    return "Шууд удирдлагыг хадгаллаа.";
+  }, [`/admin/employees/${employeeId}`]);
+}
+
+export async function deactivateAction(employeeId: string, _: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const a = await admin();
+    const status = str(fd, "status") === "SUSPENDED" ? "SUSPENDED" : "TERMINATED";
+    await deactivateEmployee(employeeId, a.id, str(fd, "reason").trim() || "Админ хаасан", status);
+    return "Хандалтыг хаалаа. Бүх төхөөрөмжөөс гаргалаа.";
+  }, [...ADMIN_PATHS, `/admin/employees/${employeeId}`]);
+}
+
+export async function reactivateAction(employeeId: string, _: ActionState): Promise<ActionState> {
+  return run(async () => {
+    const a = await admin();
+    await reactivateEmployee(employeeId, a.id);
+    return "Хандалтыг сэргээлээ.";
+  }, [...ADMIN_PATHS, `/admin/employees/${employeeId}`]);
+}
+
+export async function createEmployeeAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  let id = "";
+  const res = await run(async () => {
+    const a = await admin();
+    const lastName = str(fd, "lastName").trim();
+    const firstName = str(fd, "firstName").trim();
+    if (firstName.length < 2) throw new DomainError("Нэрийг бичнэ үү.");
+    const dept = str(fd, "departmentId");
+    const role = await prisma.role.findUniqueOrThrow({ where: { code: "EMPLOYEE" } });
+    const emp = await withUniqueCode("M", (code) =>
+      prisma.employee.create({
+        data: {
+          employeeCode: code,
+          firstName,
+          lastName: lastName || null,
+          fullName: [lastName, firstName].filter(Boolean).join(" ").slice(0, 120),
+          position: str(fd, "position").trim().slice(0, 120) || null,
+          phone: normalizePhone(str(fd, "phone")),
+          departmentId: dept || null,
+          dataSource: "MANUAL",
+          roles: { create: { roleId: role.id } },
+        },
+      }),
+    );
+    id = emp.id;
+    await audit(a.id, "EMPLOYEE_CREATED", "EMPLOYEE", emp.id, { source: "MANUAL" });
+  }, ADMIN_PATHS);
+  if (res?.ok) redirect(`/admin/employees/${id}?ok=employee_created`);
+  return res;
+}
+
+export async function createDepartmentAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const a = await admin();
+    const name = str(fd, "name").trim();
+    if (name.length < 2) throw new DomainError("Хэлтсийн нэрийг бичнэ үү.");
+    if (await prisma.department.findUnique({ where: { name } })) throw new DomainError("Ийм нэртэй хэлтэс байна.");
+    const d = await withUniqueCode("D", (code) => prisma.department.create({ data: { name: name.slice(0, 120), code } }));
+    await audit(a.id, "DEPARTMENT_CREATED", "DEPARTMENT", d.id);
+    return "Хэлтэс нэмэгдлээ.";
+  }, ADMIN_PATHS);
+}
+
+// ------------------------------------------------------------------ notifications
+
+export async function activateNotificationsAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const a = await admin();
+    if (str(fd, "confirm").trim().toUpperCase() !== "ИДЭВХЖҮҮЛЭХ") throw new DomainError("Баталгаажуулахын тулд ИДЭВХЖҮҮЛЭХ гэж бичнэ үү.");
+    const t = timelyEnv();
+    if (!t.apiKey || t.mock) throw new DomainError("Жинхэнэ Timely API түлхүүр тохируулаагүй байна.");
+    if (!t.notificationsEnabled) throw new DomainError("Сервер дээр TIMELY_NOTIFICATIONS_ENABLED=true биш байна.");
+    await setSetting("timely.notificationsActivated", "true", a.id);
+    await audit(a.id, "NOTIFICATIONS_ACTIVATED", "INTEGRATION", "TIMELY");
+    return "Жинхэнэ мэдэгдэл идэвхжлээ (туршилтын горимд зөвхөн сонгосон ажилтнуудад).";
+  }, ADMIN_PATHS);
+}
+
+export async function deactivateNotificationsAction(_: ActionState): Promise<ActionState> {
+  return run(async () => {
+    const a = await admin();
+    await setSetting("timely.notificationsActivated", "false", a.id);
+    await audit(a.id, "NOTIFICATIONS_DEACTIVATED", "INTEGRATION", "TIMELY");
+    return "Жинхэнэ мэдэгдлийг зогсоолоо. Одоо туршилтаар бүртгэнэ.";
+  }, ADMIN_PATHS);
+}
+
+export async function setTestModeAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const a = await admin();
+    const on = str(fd, "mode") !== "off";
+    if (!on && str(fd, "confirm").trim().toUpperCase() !== "БҮГД") throw new DomainError("Бүх ажилтанд илгээхийн тулд БҮГД гэж бичнэ үү.");
+    await setSetting("timely.notifyTestMode", on ? "true" : "false", a.id);
+    await audit(a.id, on ? "NOTIFY_TEST_MODE_ON" : "NOTIFY_TEST_MODE_OFF", "INTEGRATION", "TIMELY");
+    return on ? "Туршилтын горим асаалаа." : "Туршилтын горим унтарлаа: мэдэгдэл бүх ажилтанд очно.";
+  }, ADMIN_PATHS);
+}
+
+export async function setAllowlistAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const a = await admin();
+    const ids = Array.from(new Set(fd.getAll("allow").map(String)));
+    if (ids.length > NOTIFY_TEST_LIMIT) throw new DomainError(`Туршилтад ${NOTIFY_TEST_LIMIT}-аас олон ажилтан сонгох боломжгүй.`);
+    const valid = await prisma.employee.findMany({ where: { id: { in: ids }, isActive: true, timelyEmployeeId: { not: null } }, select: { id: true } });
+    await setSetting("timely.notifyAllowlist", JSON.stringify(valid.map((v) => v.id)), a.id);
+    await audit(a.id, "NOTIFY_ALLOWLIST_CHANGED", "INTEGRATION", "TIMELY", { count: valid.length });
+    return `Туршилтын жагсаалт: ${valid.length} ажилтан.`;
+  }, ["/admin/notifications"]);
+}
+
+export async function sendTestNotificationAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const a = await admin();
+    const employeeId = str(fd, "employeeId");
+    const emp = await prisma.employee.findUnique({ where: { id: employeeId } });
+    if (!emp || !emp.isActive) throw new DomainError("Ажилтныг сонгоно уу.");
+    const key = `TEST:${employeeId}:${Date.now()}`;
+    await enqueue(prisma, [{ event: "TEST", employeeId, dedupeKey: key, source: "TEST", createdById: a.id }]);
+    await audit(a.id, "NOTIFICATION_TEST", "EMPLOYEE", employeeId);
+    await dispatchNotifications();
+    const n = await prisma.notification.findUnique({ where: { dedupeKey: key } });
+    const allow = await getAllowlist();
+    const extra = n?.status === "SKIPPED" && !allow.includes(employeeId) ? " Туршилтын жагсаалтад нэмнэ үү." : "";
+    if (n?.status === "FAILED") throw new DomainError(`Амжилтгүй: ${n.statusNote ?? ""}`);
+    return `Үр дүн: ${n?.statusNote ?? n?.status ?? "дараалалд"}.${extra}`;
+  }, ["/admin/notifications"]);
+}
+
+export async function retryNotificationAction(id: string, _: ActionState): Promise<ActionState> {
+  return run(async () => {
+    const a = await admin();
+    if (!(await retryNotification(id, a.id))) throw new DomainError("Энэ мэдэгдлийг дахин илгээх боломжгүй.");
+    await dispatchNotifications();
+    return "Дахин илгээхээр дараалалд орууллаа.";
+  }, ["/admin/notifications"]);
+}
+
+export async function retryAllFailedAction(_: ActionState): Promise<ActionState> {
+  return run(async () => {
+    const a = await admin();
+    const failed = await prisma.notification.findMany({ where: { channel: "TIMELY", status: "FAILED", retryable: true }, select: { id: true }, take: 500 });
+    let n = 0;
+    for (const f of failed) if (await retryNotification(f.id, a.id)) n++;
+    await dispatchNotifications();
+    return `${n} мэдэгдлийг дахин дараалалд орууллаа.`;
+  }, ["/admin/notifications"]);
+}
+
+export async function resumeQueueAction(_: ActionState): Promise<ActionState> {
+  return run(async () => {
+    const a = await admin();
+    await setSetting("timely.notifyPausedUntil", "", a.id);
+    await setSetting("timely.notifyPauseReason", "", a.id);
+    await audit(a.id, "NOTIFY_QUEUE_RESUMED", "INTEGRATION", "TIMELY");
+    await dispatchNotifications();
+    return "Мэдэгдлийн дарааллыг үргэлжлүүллээ.";
+  }, ["/admin/notifications", "/admin"]);
+}

@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+import fs from "fs";
+import path from "path";
+import manifest from "@/app/manifest";
+import { viewport } from "@/app/layout";
+import { config as middlewareConfig } from "@/middleware";
+
+const pub = (p: string) => path.join(process.cwd(), "public", p);
+
+function pngSize(file: string) {
+  const b = fs.readFileSync(file);
+  expect(b.subarray(1, 4).toString()).toBe("PNG");
+  return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+}
+
+describe("PWA суулгах боломж", () => {
+  it("manifest нь standalone, монгол хэлтэй, 192/512/maskable дүрстэй", () => {
+    const m = manifest();
+    expect(m).toMatchObject({ name: "Mixel To-Do", display: "standalone", start_url: "/", lang: "mn", background_color: "#FFFFFF" });
+    const sizes = (m.icons ?? []).map((i) => `${i.sizes}:${i.purpose}`);
+    expect(sizes).toEqual(expect.arrayContaining(["192x192:any", "512x512:any", "512x512:maskable"]));
+    for (const icon of m.icons ?? []) {
+      const [w, h] = String(icon.sizes).split("x").map(Number);
+      expect(pngSize(pub(icon.src))).toEqual({ w, h });
+    }
+    expect(pngSize(pub("icons/apple-touch-icon.png"))).toEqual({ w: 180, h: 180 });
+  });
+
+  it("лого нь эх хувийн харьцааг хадгалсан (сунгаагүй)", () => {
+    const { w, h } = pngSize(pub("brand/mixel-logo.png"));
+    expect(Math.abs(w / h - 1898 / 938)).toBeLessThan(0.02);
+  });
+
+  it("service worker нууц өгөгдөл кэшлэхгүй: POST, хуудас, өгөгдлийн хүсэлтийг сүлжээгээр", () => {
+    const sw = fs.readFileSync(pub("sw.js"), "utf8");
+    expect(sw).toContain('if (req.method !== "GET") return;');
+    expect(sw).toMatch(/req\.mode === "navigate"[\s\S]*fetch\(req\)\.catch/);
+    // only static paths are ever put into the cache
+    expect(sw).toMatch(/isStaticAsset\(url\)[\s\S]*caches\.open\(VERSION\)\.then\(\(c\) => c\.put/);
+    expect(sw).not.toMatch(/\/api\/|\/tasks|\/requests/);
+    expect(fs.existsSync(pub("offline.html"))).toBe(true);
+  });
+
+  it("гар утасны viewport: safe area (cover), гарны резайз", () => {
+    expect(viewport).toMatchObject({ width: "device-width", viewportFit: "cover", interactiveWidget: "resizes-content" });
+  });
+
+  it("manifest, sw, дүрсүүд нэвтрэлтгүй хандах боломжтой", () => {
+    const re = new RegExp(`^${middlewareConfig.matcher[0]}$`);
+    for (const p of ["/manifest.webmanifest", "/sw.js", "/icons/icon-192.png", "/brand/mixel-logo.png", "/login", "/activate", "/offline.html"]) expect(re.test(p)).toBe(false);
+    for (const p of ["/", "/tasks", "/requests", "/admin", "/account"]) expect(re.test(p)).toBe(true);
+  });
+});

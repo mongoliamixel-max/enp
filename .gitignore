@@ -1,0 +1,18 @@
+node_modules/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+.env
+.env.local
+.env.*.local
+prisma/*.db
+prisma/*.db-journal
+storage/
+
+# Mixel To-Do
+_archive/
+prisma/*.backup*.db
+android/app/build/
+ios/App/Pods/

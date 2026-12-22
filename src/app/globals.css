@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+/* Mixel brand tokens (shadcn/ui naming). Purple is reserved for primary
+   actions, active navigation, selection and important information. */
+@theme {
+  --color-primary: #772c7c;
+  --color-primary-hover: #63236a;
+  --color-primary-soft: #f6eef7;
+  --color-primary-foreground: #ffffff;
+  --color-foreground: #242022;
+  --color-background: #ffffff;
+  --color-muted: #f5f5f5;
+  --color-muted-foreground: #666666;
+  --color-border: #e5e5e5;
+  --color-input: #e5e5e5;
+  --color-ring: #772c7c;
+  --color-destructive: #b42318;
+  --color-destructive-soft: #fef3f2;
+  --color-success: #067647;
+  --color-success-soft: #ecfdf3;
+  --color-warning: #93370d;
+  --color-warning-soft: #fffaeb;
+  --radius-lg: 12px;
+  --radius-md: 10px;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+}
+
+html {
+  color-scheme: light;
+  -webkit-text-size-adjust: 100%;
+  background: var(--color-muted);
+}
+
+body {
+  @apply bg-muted text-foreground antialiased;
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Comfortable focus ring for keyboard users */
+:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+}
+
+/* Bottom sheet (native <dialog>) */
+dialog.sheet {
+  margin: auto auto 0;
+  width: 100%;
+  max-width: 40rem;
+  max-height: 90dvh;
+  border: 0;
+  border-radius: 16px 16px 0 0;
+  padding: 0;
+  background: #fff;
+  color: var(--color-foreground);
+}
+dialog.sheet::backdrop {
+  background: rgb(36 32 34 / 0.45);
+}
+@media (min-width: 640px) {
+  dialog.sheet {
+    margin: auto;
+    border-radius: 16px;
+  }
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
