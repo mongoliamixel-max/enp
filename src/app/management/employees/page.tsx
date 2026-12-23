@@ -4,7 +4,8 @@ import { adminPage, adminTitle } from "@/server/page-guards";
 import { prisma } from "@/server/db";
 import { getSettings } from "@/server/settings";
 import { syncAllowed } from "@/server/timely/sync";
-import { syncEmployeesAction } from "@/app/actions/admin";
+import { previewSyncAction, syncEmployeesAction } from "@/app/actions/admin";
+import { SyncPreviewPanel } from "./sync-preview-panel";
 import { PageHeader } from "@/components/page-header";
 import { FilterBar } from "@/components/filter-bar";
 import { Table, THead, TBody, TR, TH, TD, Pagination, pageOf } from "@/components/ui/table";
@@ -13,7 +14,7 @@ import { Card } from "@/components/ui/card";
 import { Alert, EmptyState } from "@/components/ui/alert";
 import { ActionForm, SubmitButton } from "@/components/ui/action-form";
 import { LinkButton } from "@/components/ui/button";
-import { accessStatus, employmentStatus } from "@/lib/employee-status";
+import { accessStatus, roleOf, timelyState } from "@/lib/employee-status";
 import { formatDateTime } from "@/lib/format";
 
 export const generateMetadata = adminTitle("Ажилтнууд");
@@ -64,7 +65,6 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
       isTestParticipant: true,
       dataSource: true,
       department: { select: { name: true } },
-      manager: { select: { fullName: true } },
       roles: { select: { role: { select: { code: true } } } },
     },
     orderBy: [{ isActive: "desc" }, { fullName: "asc" }],
@@ -80,9 +80,13 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
   const view = rows.map((e) => ({
     ...e,
     access: accessStatus({ isActive: e.isActive, accessSuspended: e.accessSuspended, hasPassword: Boolean(e.passwordHash) }),
-    employment: employmentStatus({ employmentStatus: e.employmentStatus, timelyStatusLabel: e.timelyStatusLabel, hasTimely: Boolean(e.timelyEmployeeId) }),
-    roles: e.roles.map((r) => r.role.code),
-    test: e.isTestParticipant || e.dataSource === "MOCK" || e.dataSource === "TEST",
+    timely: timelyState({
+      employmentStatus: e.employmentStatus,
+      timelyStatusLabel: e.timelyStatusLabel,
+      hasTimely: Boolean(e.timelyEmployeeId),
+      test: e.isTestParticipant || e.dataSource === "MOCK" || e.dataSource === "TEST",
+    }),
+    role: roleOf(e.roles.map((r) => r.role.code)),
   }));
 
   return (
@@ -104,6 +108,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
         }
       />
       {!allowed.ok && <Alert variant="warning" className="mb-4">{allowed.message}</Alert>}
+      <SyncPreviewPanel action={previewSyncAction} />
       {lastRun && lastRun.status !== "SUCCESS" && (
         <Alert variant="warning" className="mb-4">
           Сүүлийн оролдлого ({formatDateTime(lastRun.startedAt)}): {lastRun.message}
@@ -145,10 +150,9 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
                   <TH>Нэр</TH>
                   <TH>Хэлтэс</TH>
                   <TH>Албан тушаал</TH>
-                  <TH>Ажлын төлөв</TH>
+                  <TH>Эрх</TH>
+                  <TH>Timely</TH>
                   <TH>Апп хандалт</TH>
-                  <TH>Хариуцсан удирдлага</TH>
-                  <TH>Мэдэгдэл</TH>
                 </TR>
               </THead>
               <TBody>
@@ -158,22 +162,19 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
                       <Link href={`/management/employees/${e.id}`} className="font-semibold text-foreground hover:text-primary hover:underline">
                         {e.fullName}
                       </Link>
-                      <span className="mt-1 flex flex-wrap gap-1">
-                        {e.roles.includes("SYSTEM_ADMIN") && <Badge variant="primary">Админ</Badge>}
-                        {e.roles.includes("MANAGER") && <Badge variant="primary">Менежер</Badge>}
-                        {e.test && <Badge variant="outline">Туршилтын бүртгэл</Badge>}
-                      </span>
+                      {!e.notificationsEnabled && <span className="block text-sm text-muted-foreground">Мэдэгдэл хаасан</span>}
                     </TD>
                     <TD>{e.department?.name ?? "—"}</TD>
                     <TD>{e.position ?? "—"}</TD>
                     <TD>
-                      <Badge variant={e.employment.variant}>{e.employment.label}</Badge>
+                      <Badge variant={e.role.variant}>{e.role.label}</Badge>
+                    </TD>
+                    <TD>
+                      <Badge variant={e.timely.variant}>{e.timely.label}</Badge>
                     </TD>
                     <TD>
                       <Badge variant={e.access.variant}>{e.access.label}</Badge>
                     </TD>
-                    <TD>{e.manager?.fullName ?? "—"}</TD>
-                    <TD>{e.notificationsEnabled ? <Badge variant="success">Хүлээн авна</Badge> : <Badge variant="outline">Хаасан</Badge>}</TD>
                   </TR>
                 ))}
               </TBody>
@@ -183,14 +184,14 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
             {view.map((e) => (
               <Link key={e.id} href={`/management/employees/${e.id}`} className="block">
                 <Card className="p-4">
-                  <p className="font-semibold">{e.fullName}</p>
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="min-w-0 font-semibold">{e.fullName}</p>
+                    <Badge variant={e.role.variant}>{e.role.label}</Badge>
+                  </div>
                   <p className="text-[15px] text-muted-foreground">{[e.department?.name, e.position].filter(Boolean).join(" · ") || "—"}</p>
                   <div className="mt-2 flex flex-wrap gap-1.5">
-                    <Badge variant={e.employment.variant}>{e.employment.label}</Badge>
+                    <Badge variant={e.timely.variant}>{e.timely.label}</Badge>
                     <Badge variant={e.access.variant}>{e.access.label}</Badge>
-                    {e.roles.includes("SYSTEM_ADMIN") && <Badge variant="primary">Админ</Badge>}
-                    {e.roles.includes("MANAGER") && <Badge variant="primary">Менежер</Badge>}
-                    {e.test && <Badge variant="outline">Туршилтын бүртгэл</Badge>}
                   </div>
                 </Card>
               </Link>

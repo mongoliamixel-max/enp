@@ -2,7 +2,7 @@
 // Management (SYSTEM_ADMIN) actions. Every action re-checks the role on the
 // server, validates its input, writes an audit record and returns a short
 // Mongolian message (never a raw error or provider response).
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import type { ActionState } from "@/lib/action-state";
 import { prisma } from "@/server/db";
 import { audit } from "@/server/audit";
@@ -14,6 +14,7 @@ import { filterEligible } from "@/server/directory";
 import { getAllowlist, NOTIFY_TEST_LIMIT, setSetting } from "@/server/settings";
 import { checkAttendanceAccess, testConnection, requestAutomationSupported } from "@/server/timely/service";
 import { syncEmployees } from "@/server/timely/sync";
+import { previewEmployeeSync, type SyncPreview } from "@/server/timely/sync-preview";
 import { dispatchNotifications, enqueue, retryNotification } from "@/server/notifications/outbox";
 import { createSchedule, sendNow, setScheduleStatus, updateSchedule } from "@/server/notifications/schedules";
 import { ATTENDANCE_RULES, runAttendanceRule, type AttendanceRuleKey } from "@/server/automation/attendance";
@@ -61,6 +62,23 @@ export async function syncEmployeesAction(_: ActionState): Promise<ActionState> 
     const extra = [r.deactivated ? `${r.deactivated} хандалт хаасан` : "", r.held ? `${r.held} хандалтыг шалгахаар үлдээсэн` : ""].filter(Boolean).join(", ");
     return extra ? `${r.message} ${extra}.` : r.message;
   }, M);
+}
+
+export type SyncPreviewState = { ok: boolean; message: string; preview?: SyncPreview; at?: number } | null;
+
+/** Read-only comparison of Timely employees with the local table (nothing is changed). */
+export async function previewSyncAction(_: SyncPreviewState): Promise<SyncPreviewState> {
+  try {
+    const a = await admin();
+    const preview = await previewEmployeeSync();
+    await audit(a.id, "EMPLOYEE_SYNC_PREVIEW", "INTEGRATION", "TIMELY", { ok: preview.ok, fetched: preview.fetched, invalid: preview.invalid });
+    return { ok: preview.ok, message: preview.message, preview, at: Date.now() };
+  } catch (e) {
+    unstable_rethrow(e); // keep Next.js redirects (e.g. signed out -> /login)
+    if (e instanceof AccessError) return { ok: false, message: "Энэ үйлдлийг хийх эрх танд алга." };
+    console.error("[sync-preview]", e instanceof Error ? e.message : e);
+    return { ok: false, message: "Шалгах үед алдаа гарлаа. Дахин оролдоно уу." };
+  }
 }
 
 export async function checkAttendanceAction(_: ActionState): Promise<ActionState> {

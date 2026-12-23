@@ -22,3 +22,4 @@ logs/
 .env.production
 .env.test
 ui-check-output/
+.next-check/

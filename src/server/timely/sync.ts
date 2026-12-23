@@ -34,6 +34,15 @@ export type SyncReport = {
   message: string;
 };
 
+/**
+ * Existing local records a Timely worker may be linked to by phone: not yet
+ * linked and NOT a test/mock account (test data must never take over a real
+ * employee's Timely identity).
+ */
+export function linkCandidateWhere(phone: string) {
+  return { phone, timelyEmployeeId: null, isTestParticipant: false, dataSource: { notIn: ["MOCK", "TEST"] } };
+}
+
 export function syncAllowed(): { ok: boolean; message: string } {
   if (isMock()) return { ok: true, message: "" };
   if (!timelyEnv().employeeSyncEnabled) return { ok: false, message: "Ажилтны синк идэвхгүй байна (.env: TIMELY_EMPLOYEE_SYNC_ENABLED=true болгоно)." };
@@ -106,8 +115,8 @@ export async function syncEmployees(actorId: string | null, now = new Date()): P
       };
       let emp = await prisma.employee.findUnique({ where: { timelyEmployeeId: workerKey } });
       if (!emp && phone) {
-        // Link an existing manual record only when exactly one has this phone.
-        const matches = await prisma.employee.findMany({ where: { phone, timelyEmployeeId: null } });
+        // Link an existing manual record only when exactly one real (non-test) record has this phone.
+        const matches = await prisma.employee.findMany({ where: linkCandidateWhere(phone) });
         if (matches.length === 1) emp = matches[0];
       }
       if (emp) {

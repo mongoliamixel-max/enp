@@ -66,3 +66,16 @@ export const RULE_LABELS: Record<string, { name: string; description: string }> 
 
 export const WEEKDAY_LABELS = ["Ням", "Даваа", "Мягмар", "Лхагва", "Пүрэв", "Баасан", "Бямба"];
 export const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+
+/** One role label per person (the highest), instead of a badge per role. */
+export function roleOf(roles: string[]): { label: string; variant: BadgeVariant } {
+  if (roles.includes("SYSTEM_ADMIN")) return { label: "Админ", variant: "primary" };
+  if (roles.includes("MANAGER")) return { label: "Менежер", variant: "primary" };
+  return { label: "Ажилтан", variant: "outline" };
+}
+
+/** Where the record comes from — test accounts are labelled here, once. */
+export function timelyState(e: { employmentStatus: string; timelyStatusLabel?: string | null; hasTimely: boolean; test: boolean }): { label: string; variant: BadgeVariant } {
+  if (e.test) return { label: "Туршилтын бүртгэл", variant: "outline" };
+  return employmentStatus(e);
+}

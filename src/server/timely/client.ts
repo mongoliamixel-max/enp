@@ -84,7 +84,15 @@ export type TimelyWorker = {
   division: { id: number; name: string | null } | null;
 };
 export type TimelyQuota = z.infer<typeof QuotaSchema>;
-export type EmployeeListResult = { workers: TimelyWorker[]; invalid: number };
+/**
+ * fieldIssues: documented field -> number of items where it was missing or had the wrong type.
+ * unknownFields: field names present in the response but not in the OpenAPI EmployeeListItem
+ * (structure only — values are never kept). Both are empty when the response matches the docs.
+ */
+export type EmployeeListResult = { workers: TimelyWorker[]; invalid: number; fieldIssues?: Record<string, number>; unknownFields?: string[] };
+
+/** Every field of the documented EmployeeListItem (OpenAPI v1.0.0). Only a subset is stored. */
+export const DOCUMENTED_EMPLOYEE_FIELDS = ["workerId", "firstname", "lastname", "phone", "register", "tinNumber", "position", "isFullTime", "employmentStatus", "division", "annualLeave"] as const;
 
 export type SendInput = { title: string; body: string; workerIds: number[]; idempotencyKey: string };
 export type SendResult =
@@ -209,11 +217,21 @@ export async function fetchEmployees(): Promise<EmployeeListResult> {
 
 export function parseEmployeeList(items: unknown[]): EmployeeListResult {
   const workers: TimelyWorker[] = [];
+  const fieldIssues: Record<string, number> = {};
+  const unknown = new Set<string>();
+  const documented = new Set<string>(DOCUMENTED_EMPLOYEE_FIELDS);
   let invalid = 0;
   for (const item of items) {
+    if (item && typeof item === "object" && !Array.isArray(item)) {
+      for (const k of Object.keys(item)) if (!documented.has(k)) unknown.add(k.slice(0, 40));
+    }
     const p = EmployeeSchema.safeParse(item);
     if (!p.success) {
       invalid++;
+      for (const issue of p.error.issues) {
+        const field = String(issue.path[0] ?? "(бичлэг)");
+        fieldIssues[field] = (fieldIssues[field] ?? 0) + 1;
+      }
       continue;
     }
     const e = p.data;
@@ -227,7 +245,7 @@ export function parseEmployeeList(items: unknown[]): EmployeeListResult {
       division: e.division ? { id: e.division.id, name: e.division.name?.trim() || null } : null,
     });
   }
-  return { workers, invalid };
+  return { workers, invalid, fieldIssues, unknownFields: [...unknown].sort().slice(0, 30) };
 }
 
 /** POST /notifications with the API key itself (documented) and an Idempotency-Key. */

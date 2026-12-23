@@ -23,4 +23,18 @@ async function main() {
   if (tok?.scopes.includes("company:read")) await step("GET /company", () => fetchCompany(), (c) => `байгууллага: ${c.name ?? "?"}`);
   await step("GET /employees", () => fetchEmployees(), (r) => `${r.workers.length} идэвхтэй ажилтан, ${r.invalid} буруу бичлэг`);
 }
-main().then(() => process.exit(0));
+async function compare() {
+  const { previewEmployeeSync } = await import("../src/server/timely/sync-preview");
+  const p = await previewEmployeeSync();
+  if (!p.ok) return console.log(`FAIL Тулгалт: ${p.message}`);
+  console.log(`OK   Тулгалт (юу ч өөрчлөөгүй): ${p.matchesDocs ? "хариу баримт бичигтэй таарсан" : `${p.invalid} бичлэг баримт бичигтэй таарахгүй`}`);
+  for (const f of p.fieldIssues) console.log(`     ✗ ${f.field}: ${f.count} бичлэгт буруу`);
+  if (p.unknownFields.length) console.log(`     – баримтжуулаагүй талбар: ${p.unknownFields.join(", ")}`);
+  console.log(`     шинэ ${p.create.count}, холбогдох ${p.link.count}, шинэчлэгдэх ${p.update.count}, өөрчлөлтгүй ${p.unchanged}, Timely-д байхгүй ${p.missing.count}`);
+  console.log(`     Timely-гүй дотоод бүртгэл: ${p.localOnly.count} (туршилтын ${p.localOnly.test}, гараар ${p.localOnly.manual})`);
+}
+
+main()
+  .then(compare)
+  .catch((e) => console.log(`FAIL ${e instanceof Error ? e.message : String(e)}`))
+  .finally(() => process.exit(0));
