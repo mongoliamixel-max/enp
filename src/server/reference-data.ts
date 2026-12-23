@@ -35,6 +35,14 @@ export const DEFAULT_RULES = [
   },
 ] as const;
 
+/** Default BTGT sales channels — identical to the rows in the BTGT migration. */
+export const DEFAULT_SALES_CHANNELS = [
+  { id: "btgt-channel-zone", code: "ZONE", name: "Бүс", sortOrder: 10, isSystem: false },
+  { id: "btgt-channel-chain", code: "CHAIN", name: "Сүлжээ", sortOrder: 20, isSystem: false },
+  { id: "btgt-channel-market", code: "MARKET", name: "Зах", sortOrder: 30, isSystem: false },
+  { id: "btgt-channel-unclassified", code: "UNCLASSIFIED", name: "Ангилаагүй", sortOrder: 999, isSystem: true },
+] as const;
+
 /** Idempotent: makes sure roles and (disabled) automation rules exist. Never overwrites other data. */
 export async function ensureReferenceData() {
   for (const code of ROLES) {
@@ -44,4 +52,8 @@ export async function ensureReferenceData() {
     data: DEFAULT_RULES.map((r) => ({ ...r, enabled: false, scope: "ALL", departmentIds: "[]", employeeIds: "[]" })),
     skipDuplicates: true,
   });
+  // Only missing channels are added (an administrator may have renamed one: matched by code and id).
+  const existing = await prisma.btgtSalesChannel.findMany({ select: { id: true, code: true } });
+  const missing = DEFAULT_SALES_CHANNELS.filter((c) => !existing.some((e) => e.code === c.code || e.id === c.id));
+  if (missing.length) await prisma.btgtSalesChannel.createMany({ data: [...missing], skipDuplicates: true });
 }

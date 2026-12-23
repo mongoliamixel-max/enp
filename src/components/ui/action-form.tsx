@@ -20,11 +20,14 @@ export function ActionForm({
   children,
   className,
   showSuccessInline = false,
+  id,
 }: {
   action: (state: ActionState, fd: FormData) => Promise<ActionState>;
   children: React.ReactNode;
   className?: string;
   showSuccessInline?: boolean;
+  /** Lets inputs elsewhere on the page join this form (form="id"). */
+  id?: string;
 }) {
   const [state, formAction] = useActionState(action, null);
   const sheet = useContext(SheetContext);
@@ -35,7 +38,7 @@ export function ActionForm({
     }
   }, [state, sheet, showSuccessInline]);
   return (
-    <form action={formAction} className={className}>
+    <form id={id} action={formAction} className={className}>
       {children}
       {state && !state.ok && (
         <p role="alert" className="mt-3 rounded-[var(--radius-md)] bg-destructive-soft px-4 py-3 text-[15px] text-destructive">

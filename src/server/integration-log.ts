@@ -2,7 +2,7 @@ import { prisma } from "@/server/db";
 import { redact } from "@/server/env";
 
 export type LogInput = {
-  integration: "TIMELY" | "SYSTEM";
+  integration: "TIMELY" | "SYSTEM" | "BTGT";
   operation: string;
   level: "INFO" | "WARN" | "ERROR";
   message: string;

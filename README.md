@@ -10,6 +10,7 @@ Mixel-ийн ажлын даалгавар, хүсэлт, Timely мэдэгдэ�
 | [docs/LOCAL_SETUP_MN.md](docs/LOCAL_SETUP_MN.md) | Windows компьютер дээр MySQL/MariaDB-тай ажиллуулах, тест |
 | [docs/CPANEL_DEPLOYMENT_MN.md](docs/CPANEL_DEPLOYMENT_MN.md) | Datacom cPanel (Application Manager / Passenger) дээр subdomain-д байршуулах, cron |
 | [docs/TIMELY_INTEGRATION_MN.md](docs/TIMELY_INTEGRATION_MN.md) | Timely OpenAPI холболт, эрх (scope), мэдэгдэл, ирцийн сануулга, хязгаарлалт |
+| [docs/btgt-integration.md](docs/btgt-integration.md) | BTGT GPS борлуулалтын дата: холболт, таталт, сувгийн ангилал, шинжилгээ, Excel, cron |
 
 ## Бүтэц
 

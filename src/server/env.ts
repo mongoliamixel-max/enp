@@ -41,13 +41,15 @@ export function timelyMode(): "live" | "mock" {
 /** Remove known secrets from any text before it is logged or shown. */
 export function redact(text: string): string {
   let out = text;
-  for (const secret of [process.env.TIMELY_API_KEY, process.env.APP_SECRET, process.env.CRON_SECRET]) {
+  for (const secret of [process.env.TIMELY_API_KEY, process.env.APP_SECRET, process.env.CRON_SECRET, process.env.BTGT_PASSWORD, process.env.BTGT_SESSION_ENCRYPTION_KEY]) {
     if (secret && secret.length >= 6) out = out.split(secret).join("[REDACTED]");
   }
   return out
     .replace(/timely_sk_[A-Za-z0-9_-]+/g, "timely_sk_[REDACTED]")
     .replace(/Bearer\s+[A-Za-z0-9._-]{12,}/g, "Bearer [REDACTED]")
-    .replace(/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+/g, "[JWT_REDACTED]");
+    .replace(/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+/g, "[JWT_REDACTED]")
+    .replace(/((?:set-)?cookie["']?\s*[:=]\s*)[^\n]+/gi, "$1[REDACTED]")
+    .replace(/((?:password|passwd|pwd)["']?\s*[:=]\s*)[^\s&"',}]+/gi, "$1[REDACTED]");
 }
 
 export type EnvIssue = { level: "error" | "warn"; message: string };
@@ -74,6 +76,9 @@ export function validateEnv(): EnvIssue[] {
   if (t.automationEnabled && !t.notificationsEnabled) issues.push({ level: "warn", message: "TIMELY_AUTOMATION_ENABLED=true боловч TIMELY_NOTIFICATIONS_ENABLED=false: сануулга зөвхөн бүртгэгдэнэ" });
   if (prod && process.env.SEED_DEMO_PASSWORD) issues.push({ level: "warn", message: "Production орчинд SEED_DEMO_PASSWORD хэрэггүй — устгана уу" });
   if (t.notificationsEnabled && !t.apiKey) issues.push({ level: "warn", message: "TIMELY_NOTIFICATIONS_ENABLED=true боловч TIMELY_API_KEY хоосон" });
+  const btgtKey = process.env.BTGT_SESSION_ENCRYPTION_KEY || "";
+  if (btgtKey && btgtKey.length < 16) issues.push({ level: "warn", message: "BTGT_SESSION_ENCRYPTION_KEY 16-аас дээш тэмдэгт байх ёстой (богино бол BTGT сесс хадгалагдахгүй)" });
+  if (process.env.BTGT_BASE_URL && !/^https:\/\//.test(process.env.BTGT_BASE_URL)) err("BTGT_BASE_URL нь https:// хаяг байх ёстой");
   const legacy = LEGACY_VARS.filter((k) => process.env[k] !== undefined && process.env[k] !== "");
   if (legacy.length) issues.push({ level: "warn", message: `Ашиглагдахаа больсон хувьсагчид (устгаж болно): ${legacy.join(", ")}` });
   return issues;

@@ -132,6 +132,7 @@ model Employee {
   attendanceReminders    AttendanceReminderEvent[]
   timelyRequestEvents    TimelyRequestEvent[]             @relation("RequestEmployee")
   timelyRequestApprovals TimelyRequestEvent[]             @relation("RequestApprover")
+  btgtEmployees          BtgtEmployee[]
 
   @@index([departmentId])
   @@index([isActive, employmentStatus])
@@ -528,4 +529,285 @@ model AuditLog {
   @@index([actorId])
   @@index([action])
   @@map("audit_logs")
+}
+
+// ============================================================ BTGT GPS SALES DATA
+//
+// Read-only copy of sales data from BTGT GPS (app.gps.mn), synchronised by the
+// cron job runner. Hierarchy: shipment (ачилт) -> customer order / invoice
+// (падаан) -> product lines. Upstream identifiers are kept separate from
+// internal ids. Amounts are DECIMAL; dates are 'YYYY-MM-DD' (Asia/Ulaanbaatar).
+// Session cookies are stored only AES-256-GCM encrypted (key outside the DB).
+
+// Single row ("default"): connection state and the encrypted session.
+model BtgtConnection {
+  id               String    @id @default("default")
+  status           String    @default("DISCONNECTED") // DISCONNECTED | CONNECTED | ERROR
+  lastLoginAt      DateTime?
+  lastCheckAt      DateTime?
+  lastError        String?   @db.VarChar(500)
+  lastSyncAt       DateTime? // last COMPLETED sync job
+  syncedThrough    String?   @db.VarChar(10) // last fully synchronised day (incremental start)
+  sessionData      String?   @db.Text // encrypted cookie jar (never plaintext)
+  sessionExpiresAt DateTime?
+  updatedAt        DateTime  @updatedAt
+
+  @@map("btgt_connection")
+}
+
+model BtgtSalesDepartment {
+  id          String                   @id @default(uuid())
+  name        String                   @unique @db.VarChar(120)
+  isActive    Boolean                  @default(true)
+  createdAt   DateTime                 @default(now())
+  assignments BtgtEmployeeAssignment[]
+
+  @@map("btgt_sales_departments")
+}
+
+model BtgtSalesChannel {
+  id                  String                   @id @default(uuid())
+  code                String                   @unique @db.VarChar(40) // ZONE | CHAIN | MARKET | UNCLASSIFIED | custom
+  name                String                   @unique @db.VarChar(120)
+  sortOrder           Int                      @default(100)
+  isSystem            Boolean                  @default(false) // UNCLASSIFIED cannot be deleted
+  createdAt           DateTime                 @default(now())
+  employeeAssignments BtgtEmployeeAssignment[]
+  customerAssignments BtgtCustomerAssignment[]
+
+  @@map("btgt_sales_channels")
+}
+
+// A person as named in BTGT (order taker, delivery salesperson, shipment
+// salesperson). Optionally mapped to an internal Employee by an administrator.
+model BtgtEmployee {
+  id              String                   @id @default(uuid())
+  externalKey     String                   @unique @db.VarChar(191) // upstream id, or "name:<normalised name>"
+  externalId      String?                  @db.VarChar(64)
+  name            String                   @db.VarChar(191)
+  employeeId      String? // internal Employee (verified mapping only)
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+  employee        Employee?                @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  assignments     BtgtEmployeeAssignment[]
+  ordersTaken     BtgtOrder[]              @relation("OrderTaker")
+  ordersDelivered BtgtOrder[]              @relation("OrderDelivery")
+
+  @@index([employeeId])
+  @@index([name])
+  @@map("btgt_employees")
+}
+
+// Channel / department of an order-taking representative for a period.
+model BtgtEmployeeAssignment {
+  id             String               @id @default(uuid())
+  btgtEmployeeId String
+  channelId      String?
+  departmentId   String?
+  startDate      String               @db.VarChar(10)
+  endDate        String?              @db.VarChar(10) // inclusive; null = open
+  createdById    String?
+  createdAt      DateTime             @default(now())
+  btgtEmployee   BtgtEmployee         @relation(fields: [btgtEmployeeId], references: [id], onDelete: Cascade)
+  channel        BtgtSalesChannel?    @relation(fields: [channelId], references: [id], onDelete: SetNull)
+  department     BtgtSalesDepartment? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+
+  @@index([btgtEmployeeId, startDate])
+  @@index([channelId])
+  @@index([departmentId])
+  @@map("btgt_employee_assignments")
+}
+
+model BtgtCustomer {
+  id          String                   @id @default(uuid())
+  externalKey String                   @unique @db.VarChar(191) // "id:<n>", "code:<c>" or "name:<normalised>"
+  externalId  String?                  @db.VarChar(64)
+  code        String?                  @db.VarChar(64)
+  name        String                   @db.VarChar(255)
+  address     String?                  @db.VarChar(500)
+  createdAt   DateTime                 @default(now())
+  updatedAt   DateTime                 @updatedAt
+  assignments BtgtCustomerAssignment[]
+  orders      BtgtOrder[]
+
+  @@index([name])
+  @@index([code])
+  @@map("btgt_customers")
+}
+
+// Verified sales channel of a customer for a period (administrator-managed).
+model BtgtCustomerAssignment {
+  id          String           @id @default(uuid())
+  customerId  String
+  channelId   String
+  startDate   String           @db.VarChar(10)
+  endDate     String?          @db.VarChar(10)
+  createdById String?
+  createdAt   DateTime         @default(now())
+  customer    BtgtCustomer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  channel     BtgtSalesChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@index([customerId, startDate])
+  @@index([channelId])
+  @@map("btgt_customer_assignments")
+}
+
+model BtgtProduct {
+  id          String          @id @default(uuid())
+  code        String          @unique @db.VarChar(64) // upstream product code (text)
+  name        String          @db.VarChar(255)
+  packageSize Decimal?        @db.Decimal(12, 3)
+  barcode     String?         @db.VarChar(64)
+  brand       String?         @db.VarChar(120) // administrator mapping (optional)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  items       BtgtOrderItem[]
+
+  @@index([name])
+  @@index([brand])
+  @@map("btgt_products")
+}
+
+// Level 1: a closed shipment (ачилт). NOT a customer invoice.
+model BtgtShipment {
+  id              String      @id @default(uuid())
+  externalId      String      @unique @db.VarChar(64) // `arg` of the first data cell
+  sourceSalesId   String?     @db.VarChar(64) // `sid`
+  salesperson     String?     @db.VarChar(191)
+  closedAt        DateTime?
+  shipDate        String?     @db.VarChar(10)
+  orderAmount     Decimal?    @db.Decimal(18, 2)
+  ton             Decimal?    @db.Decimal(18, 3)
+  boxQty          Decimal?    @db.Decimal(18, 3)
+  productQty      Decimal?    @db.Decimal(18, 3)
+  deliveryAmount  Decimal?    @db.Decimal(18, 2)
+  branch          String?     @db.VarChar(191)
+  closingEmployee String?     @db.VarChar(191)
+  vehicle         String?     @db.VarChar(120)
+  distributor     String?     @db.VarChar(191)
+  driver          String?     @db.VarChar(191)
+  locked          Boolean?
+  detailPath      String?     @db.VarChar(1000) // validated read-only path from the list page
+  links           String?     @db.Text // JSON [{type, path}] (validated paths only)
+  detailStatus    String      @default("PENDING") // PENDING | DONE | FAILED | NO_LINK
+  lastSyncedAt    DateTime    @default(now())
+  createdAt       DateTime    @default(now())
+  orders          BtgtOrder[]
+
+  @@index([shipDate])
+  @@index([branch])
+  @@map("btgt_shipments")
+}
+
+// Level 2 + 3: a customer order / invoice (падаан) with its canonical lines.
+model BtgtOrder {
+  id                String          @id @default(uuid())
+  externalId        String          @unique @db.VarChar(64) // ViewOrder {orderId}
+  shipmentId        String?
+  invoiceNumber     String?         @db.VarChar(64)
+  customerId        String?
+  orderTakerId      String? // "Захиалга авсан ХТ"
+  deliveryPersonId  String? // "Борлуулагч" (delivery salesperson)
+  orderDate         String          @db.VarChar(10)
+  invoiceAt         DateTime?
+  paymentMethod     String?         @db.VarChar(64)
+  status            String?         @db.VarChar(64) // upstream order status text
+  orderAmount       Decimal?        @db.Decimal(18, 2) // from the shipment order list
+  deliveredAmount   Decimal?        @db.Decimal(18, 2)
+  returnAmount      Decimal?        @db.Decimal(18, 2)
+  invoiceAmount     Decimal?        @db.Decimal(18, 2) // total payable on the invoice
+  invoiceQty        Decimal?        @db.Decimal(18, 3) // total quantity on the invoice
+  viewPath          String?         @db.VarChar(1000)
+  detailStatus      String          @default("PENDING") // PENDING | DONE | FAILED | NO_LINK
+  detailFetchedAt   DateTime?
+  contentHash       String?         @db.VarChar(64) // sha256 of the parsed invoice (change detection)
+  lastError         String?         @db.VarChar(500)
+  // Resolved classification (recomputed when assignments change)
+  customerChannelId String?
+  repChannelId      String?
+  repDepartmentId   String?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  shipment          BtgtShipment?   @relation(fields: [shipmentId], references: [id], onDelete: SetNull)
+  customer          BtgtCustomer?   @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  orderTaker        BtgtEmployee?   @relation("OrderTaker", fields: [orderTakerId], references: [id], onDelete: SetNull)
+  deliveryPerson    BtgtEmployee?   @relation("OrderDelivery", fields: [deliveryPersonId], references: [id], onDelete: SetNull)
+  items             BtgtOrderItem[]
+
+  @@index([orderDate])
+  @@index([shipmentId])
+  @@index([customerId, orderDate])
+  @@index([orderTakerId, orderDate])
+  @@index([deliveryPersonId])
+  @@index([customerChannelId])
+  @@index([repChannelId])
+  @@index([invoiceNumber])
+  @@index([detailStatus])
+  @@map("btgt_orders")
+}
+
+// Canonical product line (#print1x only — alternate print layouts are ignored).
+model BtgtOrderItem {
+  id          String      @id @default(uuid())
+  orderId     String
+  lineNo      Int
+  productId   String
+  packageSize Decimal?    @db.Decimal(12, 3)
+  boxQty      Decimal?    @db.Decimal(18, 3)
+  looseQty    Decimal?    @db.Decimal(18, 3)
+  totalQty    Decimal     @db.Decimal(18, 3)
+  unitPrice   Decimal?    @db.Decimal(18, 2)
+  lineTotal   Decimal     @db.Decimal(18, 2)
+  order       BtgtOrder   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product     BtgtProduct @relation(fields: [productId], references: [id])
+
+  @@unique([orderId, lineNo])
+  @@index([productId])
+  @@map("btgt_order_items")
+}
+
+model BtgtSyncJob {
+  id              String         @id @default(uuid())
+  mode            String         @default("MANUAL") // MANUAL | AUTO
+  status          String         @default("PENDING") // PENDING | RUNNING | COMPLETED | PARTIAL | FAILED | CANCELLED
+  stage           String         @default("QUEUED") // QUEUED | SHIPMENTS | ORDERS | INVOICES | DONE
+  dateFrom        String         @db.VarChar(10)
+  dateTo          String         @db.VarChar(10)
+  shipmentsTotal  Int            @default(0)
+  shipmentsDone   Int            @default(0)
+  ordersFound     Int            @default(0)
+  ordersDone      Int            @default(0)
+  ordersFailed    Int            @default(0)
+  requests        Int            @default(0)
+  cancelRequested Boolean        @default(false)
+  lastError       String?        @db.VarChar(500)
+  createdById     String?
+  createdAt       DateTime       @default(now())
+  startedAt       DateTime?
+  finishedAt      DateTime?
+  updatedAt       DateTime       @updatedAt
+  tasks           BtgtSyncTask[]
+
+  @@index([status, createdAt])
+  @@map("btgt_sync_jobs")
+}
+
+// Database-backed work queue of one sync job (one row per upstream page).
+model BtgtSyncTask {
+  id            String      @id @default(uuid())
+  jobId         String
+  kind          String // SHIPMENT_LIST | SHIPMENT_DETAIL | INVOICE
+  refId         String      @db.VarChar(64) // "YYYY-MM-DD..YYYY-MM-DD", shipment id or order id
+  status        String      @default("PENDING") // PENDING | RUNNING | DONE | FAILED | CANCELLED
+  attempts      Int         @default(0)
+  nextAttemptAt DateTime    @default(now())
+  startedAt     DateTime?
+  lastError     String?     @db.VarChar(500)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  job           BtgtSyncJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, kind, refId])
+  @@index([jobId, status, nextAttemptAt])
+  @@map("btgt_sync_tasks")
 }

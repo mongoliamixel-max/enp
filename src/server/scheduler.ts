@@ -19,6 +19,7 @@ import { autoSyncDue, syncEmployees } from "@/server/timely/sync";
 import { ATTENDANCE_RULES, recordRuleRun, runAttendanceRule } from "@/server/automation/attendance";
 import { requestAutomationSupported } from "@/server/timely/service";
 import { logIntegration } from "@/server/integration-log";
+import { scheduledBtgtSync } from "@/server/btgt/sync";
 import { OPEN_STATUSES } from "@/lib/constants";
 
 const SCHEDULER_LOCK = "scheduler";
@@ -97,6 +98,8 @@ export async function runJobs(opts: JobOptions = {}): Promise<JobResult> {
       if (!requestAutomationSupported()) return { status: "SKIPPED", reason: "Timely OpenAPI хүсэлтийн жагсаалт, батлах хүнийг өгдөггүй" };
       return { status: "SKIPPED" };
     });
+    // BTGT sales sync: its own lock and a bounded number of upstream requests per run.
+    await step(steps, errors, "btgtSync", () => scheduledBtgtSync(now, { dryRun }));
     await step(steps, errors, "deadlineReminders", async () => (dryRun ? { skipped: "dry-run" } : { queued: await queueDeadlineReminders(now) }));
     await step(steps, errors, "outbox", async () => (dryRun ? { skipped: "dry-run" } : dispatchNotifications(new Date())));
     const status = errors.length === 0 ? "SUCCESS" : errors.length >= 5 ? "FAILED" : "PARTIAL";

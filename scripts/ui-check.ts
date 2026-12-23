@@ -45,6 +45,15 @@ const PAGES = [
   "/management/audit-logs",
   "/management/timely",
   "/management/settings",
+  "/management/sales-analytics",
+  "/management/sales-analytics?tab=products",
+  "/management/sales-analytics?tab=products&measure=amount",
+  "/management/sales-analytics?tab=channels",
+  "/management/sales-analytics?tab=reps",
+  "/management/sales-analytics?tab=customers",
+  "/management/sales-analytics?tab=invoices",
+  "/management/sales-analytics?tab=sync",
+  "/management/sales-analytics?tab=settings",
 ];
 const VIEWPORTS = [
   { name: "mobile", width: 390, height: 844, mobile: true, scale: 2 },
@@ -137,7 +146,19 @@ async function main() {
 
   try {
     const someone = await prisma.employee.findFirst({ select: { id: true }, orderBy: { createdAt: "asc" } });
-    const pages = [...PAGES, ...(someone ? [`/management/employees/${someone.id}`] : [])];
+    // Drill-down pages when BTGT data exists (ids are internal, never shown).
+    const [order, product, customer] = await Promise.all([
+      prisma.btgtOrder.findFirst({ where: { detailStatus: "DONE" }, select: { id: true } }),
+      prisma.btgtProduct.findFirst({ select: { id: true } }),
+      prisma.btgtCustomer.findFirst({ select: { id: true } }),
+    ]);
+    const pages = [
+      ...PAGES,
+      ...(someone ? [`/management/employees/${someone.id}`] : []),
+      ...(order ? [`/management/sales-analytics/invoices/${order.id}`] : []),
+      ...(product ? [`/management/sales-analytics?tab=products&productId=${product.id}`] : []),
+      ...(customer ? [`/management/sales-analytics?tab=customers&customerId=${customer.id}`] : []),
+    ];
 
     // 1) Plain HTTP status checks.
     const status = async (p: string, token: string | null) =>
@@ -146,12 +167,20 @@ async function main() {
       const s = await status(p, admin.token);
       if (s !== 200) failures.push(`HTTP ${s}: ${p} (админ)`);
     }
+    {
+      const r = await fetch(`${BASE}/api/management/sales-analytics/export?type=summary`, { headers: { cookie: `mixel_session=${admin.token}` }, redirect: "manual" });
+      const ok = r.status === 200 && (r.headers.get("content-type") ?? "").includes("spreadsheetml");
+      const body = ok ? Buffer.from(await r.arrayBuffer()) : null;
+      if (!ok || !body || body.subarray(0, 2).toString() !== "PK") failures.push(`Excel тайлан татагдсангүй (HTTP ${r.status})`);
+    }
     if ((await status("/management", null)) !== 307) failures.push("/management нэвтрээгүй хэрэглэгчийг /login руу шилжүүлсэнгүй");
     if (employee) {
-      for (const p of ["/management", "/management/timely", "/management/notifications/new"]) {
+      for (const p of ["/management", "/management/timely", "/management/notifications/new", "/management/sales-analytics"]) {
         const s = await status(p, employee.token);
         if (s !== 404) failures.push(`HTTP ${s}: ${p} энгийн ажилтанд нээгдлээ (404 байх ёстой)`);
       }
+      const ex = await status("/api/management/sales-analytics/export?type=summary", employee.token);
+      if (ex !== 404) failures.push(`HTTP ${ex}: Excel татах эндпоинт энгийн ажилтанд нээгдлээ (404 байх ёстой)`);
     }
 
     // 2) Rendering in a real browser.

@@ -15,6 +15,7 @@ const ITEMS: Item[] = [
   { href: "/management/permissions", label: "Хандах эрх", icon: "shield" },
   { href: "/management/notifications", label: "Мэдэгдэл", icon: "bell", exact: false },
   { href: "/management/notifications/history", label: "Илгээсэн түүх", icon: "history" },
+  { href: "/management/sales-analytics", label: "Борлуулалтын шинжилгээ", icon: "chart" },
   { href: "/management/audit-logs", label: "Үйлдлийн түүх", icon: "log" },
   { href: "/management/settings", label: "Системийн тохиргоо", icon: "settings" },
 ];

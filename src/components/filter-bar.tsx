@@ -32,14 +32,44 @@ function Fields({ fields, idPrefix }: { fields: FilterField[]; idPrefix: string 
   );
 }
 
-/**
- * GET filter form (works without JavaScript, results are bookmarkable).
- * Desktop: one inline row. Phone: a "Шүүлтүүр" button opening a bottom sheet.
- */
-export function FilterBar({ action, fields, active }: { action: string; fields: FilterField[]; active: number }) {
+function Hidden({ values }: { values?: Record<string, string> }) {
   return (
     <>
-      <form action={action} method="get" className="mb-4 hidden items-end gap-3 rounded-[var(--radius-lg)] border border-border bg-white p-3 md:flex" role="search">
+      {Object.entries(values ?? {}).map(([k, v]) => (
+        <input key={k} type="hidden" name={k} value={v} />
+      ))}
+    </>
+  );
+}
+
+/**
+ * GET filter form (works without JavaScript, results are bookmarkable).
+ * Desktop: one inline row (`advanced` fields fold into "Нэмэлт шүүлтүүр").
+ * Phone: a "Шүүлтүүр" button opening a bottom sheet. `hidden` keeps extra
+ * query parameters (e.g. the active tab); `clearHref` is the reset link.
+ */
+export function FilterBar({
+  action,
+  fields,
+  active,
+  hidden,
+  advanced,
+  clearHref,
+}: {
+  action: string;
+  fields: FilterField[];
+  active: number;
+  hidden?: Record<string, string>;
+  advanced?: FilterField[];
+  clearHref?: string;
+}) {
+  const clear = clearHref ?? action;
+  const advActive = (advanced ?? []).filter((f) => f.value).length;
+  return (
+    <>
+      <form action={action} method="get" className="mb-4 hidden rounded-[var(--radius-lg)] border border-border bg-white p-3 md:block" role="search">
+        <Hidden values={hidden} />
+        <div className="flex items-end gap-3">
         <div className="grid flex-1 gap-3" style={{ gridTemplateColumns: `repeat(${Math.min(fields.length, 5)}, minmax(0, 1fr))` }}>
           <Fields fields={fields} idPrefix="d" />
         </div>
@@ -47,9 +77,18 @@ export function FilterBar({ action, fields, active }: { action: string; fields: 
           Шүүх
         </Button>
         {active > 0 && (
-          <LinkButton href={action} variant="ghost" size="sm">
+          <LinkButton href={clear} variant="ghost" size="sm">
             Цэвэрлэх
           </LinkButton>
+        )}
+        </div>
+        {advanced && advanced.length > 0 && (
+          <details className="mt-3" open={advActive > 0}>
+            <summary className="inline-flex min-h-11 cursor-pointer items-center text-[15px] font-semibold text-primary">Нэмэлт шүүлтүүр{advActive ? ` (${advActive})` : ""}</summary>
+            <div className="mt-2 grid gap-3" style={{ gridTemplateColumns: "repeat(5, minmax(0, 1fr))" }}>
+              <Fields fields={advanced} idPrefix="da" />
+            </div>
+          </details>
         )}
       </form>
       <div className="mb-4 flex gap-2 md:hidden">
@@ -63,14 +102,16 @@ export function FilterBar({ action, fields, active }: { action: string; fields: 
           title="Хайх, шүүх"
         >
           <form action={action} method="get" className="space-y-3" role="search">
+            <Hidden values={hidden} />
             <Fields fields={fields} idPrefix="m" />
+            {advanced && <Fields fields={advanced} idPrefix="ma" />}
             <Button type="submit" className="w-full">
               Харуулах
             </Button>
           </form>
         </Sheet>
         {active > 0 && (
-          <LinkButton href={action} variant="outline">
+          <LinkButton href={clear} variant="outline">
             Цэвэрлэх
           </LinkButton>
         )}

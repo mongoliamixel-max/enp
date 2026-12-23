@@ -21,6 +21,7 @@ const STEP_LABELS: Record<string, string> = {
   ATTENDANCE_CHECK_IN: "Ирсэн цагийн сануулга",
   ATTENDANCE_CHECK_OUT: "Явсан цагийн сануулга",
   TIMELY_REQUEST_NEW: "Шинэ хүсэлтийн мэдэгдэл",
+  btgtSync: "BTGT борлуулалтын таталт",
   deadlineReminders: "Хугацааны сануулга",
   outbox: "Мэдэгдлийн дараалал",
 };

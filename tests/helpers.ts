@@ -11,6 +11,19 @@ export async function resetDb() {
   const db = String(process.env.DATABASE_URL).split("?")[0].split("/").pop() ?? "";
   if (!db.endsWith("_test")) throw new Error("Refusing to wipe a non-test database");
   await prisma.$transaction([
+    prisma.btgtSyncTask.deleteMany(),
+    prisma.btgtSyncJob.deleteMany(),
+    prisma.btgtOrderItem.deleteMany(),
+    prisma.btgtOrder.deleteMany(),
+    prisma.btgtShipment.deleteMany(),
+    prisma.btgtProduct.deleteMany(),
+    prisma.btgtCustomerAssignment.deleteMany(),
+    prisma.btgtEmployeeAssignment.deleteMany(),
+    prisma.btgtCustomer.deleteMany(),
+    prisma.btgtEmployee.deleteMany(),
+    prisma.btgtSalesDepartment.deleteMany(),
+    prisma.btgtSalesChannel.deleteMany(),
+    prisma.btgtConnection.deleteMany(),
     prisma.attendanceReminderEvent.deleteMany(),
     prisma.timelyRequestEvent.deleteMany(),
     prisma.taskEvent.deleteMany(),

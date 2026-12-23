@@ -36,6 +36,11 @@ export const SETTING_DEFAULTS = {
   "notify.dueSoonHours": "24",
   // Manual notifications: typed confirmation above this many recipients
   "notify.confirmAbove": "20",
+  // BTGT GPS sales sync (credentials are env-only, never here)
+  "btgt.autoEnabled": "false",
+  "btgt.intervalMinutes": "60", // how often an automatic incremental job is created
+  "btgt.overlapDays": "2", // incremental jobs re-read this many recent days
+  "btgt.classificationMode": "AUTO", // AUTO | CUSTOMER | REPRESENTATIVE (default report mode)
 } as const;
 
 export const NOTIFY_TEST_LIMIT = 5;
