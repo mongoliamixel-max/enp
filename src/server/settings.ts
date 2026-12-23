@@ -12,6 +12,7 @@ export const SETTING_DEFAULTS = {
   "timely.lastApiError": "",
   "timely.scopes": "", // comma separated, from POST /auth/token
   "timely.scopesCheckedAt": "",
+  "timely.checkedKeyHash": "",
   "timely.lastSyncAt": "", // last SUCCESSFUL employee sync
   "timely.lastAttendanceAt": "", // last SUCCESSFUL attendance read
   "timely.attendanceCheck": "", // JSON result of the last "Ирцийн мэдээлэл шалгах"
@@ -37,7 +38,7 @@ export const SETTING_DEFAULTS = {
   // Manual notifications: typed confirmation above this many recipients
   "notify.confirmAbove": "20",
   // BTGT GPS sales sync (credentials are env-only, never here)
-  "btgt.autoEnabled": "false",
+  "btgt.autoEnabled": "true",
   "btgt.intervalMinutes": "60", // how often an automatic incremental job is created
   "btgt.overlapDays": "2", // incremental jobs re-read this many recent days
   "btgt.classificationMode": "AUTO", // AUTO | CUSTOMER | REPRESENTATIVE (default report mode)

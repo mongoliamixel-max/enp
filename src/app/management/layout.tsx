@@ -23,9 +23,9 @@ export default async function ManagementLayout({ children }: { children: React.R
   }
   const me = await prisma.employee.findUnique({ where: { id: user.id }, select: { position: true } });
   return (
-    <div className="min-h-dvh lg:pl-64">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-border bg-white lg:flex">
-        <Link href="/management" className="flex h-16 shrink-0 items-center gap-3 px-6" aria-label="Удирдлага">
+    <div className="min-h-dvh lg:pl-56">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-56 flex-col border-r border-border bg-white lg:flex">
+        <Link href="/management" className="flex h-14 shrink-0 items-center gap-3 px-6" aria-label="Удирдлага">
           <Logo height={30} />
         </Link>
         <p className="px-6 pb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Удирдлага</p>
@@ -41,7 +41,7 @@ export default async function ManagementLayout({ children }: { children: React.R
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 pb-16 pt-4 lg:px-8 lg:pt-8">{children}</main>
+      <main className="mx-auto max-w-[1440px] px-3 pb-10 pt-3 text-sm lg:px-5 lg:pt-5">{children}</main>
     </div>
   );
 }

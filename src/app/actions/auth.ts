@@ -6,13 +6,22 @@ import { prisma } from "@/server/db";
 import { audit } from "@/server/audit";
 import { checkActivationCode, completeActivation } from "@/server/activation";
 import { rateLimit } from "@/server/rate-limit";
-import { BCRYPT_COST, clientIp, createSession, destroySession, requireUser, revokeSessions, validatePassword, verifyLogin } from "@/server/auth";
+import { BCRYPT_COST, normalizeLogin, clientIp, createSession, destroySession, requireUser, revokeSessions, validatePassword, verifyLogin } from "@/server/auth";
 import { run, str } from "@/app/actions/run";
 import { DomainError } from "@/server/tasks";
 
-export async function loginAction(_: ActionState, fd: FormData): Promise<ActionState> {
-  const r = await verifyLogin(str(fd, "login"), str(fd, "password"), await clientIp());
-  if (!r.ok) return { ok: false, message: r.message };
+export async function loginAction(_: ActivationState, fd: FormData): Promise<ActivationState> {
+  const login = normalizeLogin(str(fd, "login"));
+  const password = str(fd, "password");
+  const ip = await clientIp();
+  if (/^\d{8}$/.test(login) && /^[a-z2-9]{4}-?[a-z2-9]{4}$/i.test(password) && rateLimit(`activate:${ip}`, 10, 15 * 60 * 1000)) {
+    const c = await checkActivationCode(password);
+    if (c.ok && c.phoneLogin && c.suggestedLogin === login) {
+      return { step: 2, code: password, firstName: c.firstName, suggestedLogin: login, phoneLogin: true, reset: c.purpose === "RESET" };
+    }
+  }
+  const r = await verifyLogin(login, password, ip);
+  if (!r.ok) return { step: 1, error: r.message };
   await createSession(r.employeeId);
   redirect("/");
 }
@@ -25,7 +34,7 @@ export async function logoutAction() {
 export type ActivationState =
   | null
   | { step: 1; error?: string }
-  | { step: 2; code: string; firstName: string; suggestedLogin: string; reset: boolean; error?: string };
+  | { step: 2; code: string; firstName: string; suggestedLogin: string; phoneLogin: boolean; reset: boolean; error?: string };
 
 export async function activationAction(prev: ActivationState, fd: FormData): Promise<ActivationState> {
   const ip = await clientIp();
@@ -36,7 +45,7 @@ export async function activationAction(prev: ActivationState, fd: FormData): Pro
   if (str(fd, "step") !== "2") {
     const c = await checkActivationCode(code);
     if (!c.ok) return { step: 1, error: c.message };
-    return { step: 2, code, firstName: c.firstName, suggestedLogin: c.suggestedLogin, reset: c.purpose === "RESET" };
+    return { step: 2, code, firstName: c.firstName, suggestedLogin: c.suggestedLogin, phoneLogin: c.phoneLogin, reset: c.purpose === "RESET" };
   }
   const r = await completeActivation({ code, loginName: str(fd, "loginName"), password: str(fd, "password"), confirm: str(fd, "confirm") });
   if (!r.ok) {

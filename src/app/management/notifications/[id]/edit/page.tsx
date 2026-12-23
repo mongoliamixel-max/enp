@@ -32,6 +32,7 @@ export default async function EditSchedulePage({ params }: { params: Promise<{ i
           allowSendNow={false}
           submitLabel="Хадгалах"
           confirmAbove={intSetting(s["notify.confirmAbove"], 20, 1, 1000)}
+          live={live}
           testMode={live && s["timely.notifyTestMode"] !== "false"}
           defaults={{
             title: sch.title,

@@ -11,6 +11,7 @@ export class BtgtUrlError extends Error {
 }
 
 /** Verified read-only routes (case-insensitive prefix match on the path). */
+export const CUSTOMER_ORDERS_PATH = "/index.php/home/index/OrderListShop2/0/0";
 export const READ_ONLY_PATHS = [
   "/index.php/home/index/closedorderlist",
   "/index.php/home/index/shopclosedorderlist/",
@@ -22,15 +23,6 @@ const FORBIDDEN = /(lock|unlock|delete|remove|edit|update|save|insert|cancel|app
 
 export function isAllowedHost(host: string, env = btgtEnv()): boolean {
   return env.allowedHosts.includes(host.toLowerCase());
-}
-
-function loginPath(env = btgtEnv()): string | null {
-  if (!env.loginUrl) return null;
-  try {
-    return new URL(env.loginUrl, env.baseUrl + "/").pathname.toLowerCase();
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -53,12 +45,11 @@ export function safeUrl(href: string, purpose: "read" | "login" = "read", env = 
   if (path.includes("..")) throw new BtgtUrlError("Буруу зам");
   u.hash = "";
   if (purpose === "login") {
-    const lp = loginPath(env);
-    // The login form may post to itself or to another path on the same host; mutations are still refused.
-    if (!lp) throw new BtgtUrlError("BTGT_LOGIN_URL тохируулаагүй");
-    if (FORBIDDEN.test(path.replace(lp, ""))) throw new BtgtUrlError("Зөвшөөрөгдөөгүй үйлдэл");
+    if (u.hostname !== "app.gps.mn") throw new BtgtUrlError("Зөвшөөрөгдөөгүй сервер");
+    if (FORBIDDEN.test(path)) throw new BtgtUrlError("Зөвшөөрөгдөөгүй үйлдэл");
     return u;
   }
+  if (u.origin === "https://app.gps.mn" && u.pathname === CUSTOMER_ORDERS_PATH && !u.search) return u;
   if (!READ_ONLY_PATHS.some((p) => path.startsWith(p))) throw new BtgtUrlError("Зөвхөн унших зөвшөөрөгдсөн хуудас биш");
   if (FORBIDDEN.test(path.replace(/closedorderlist/g, ""))) throw new BtgtUrlError("Зөвшөөрөгдөөгүй үйлдэл");
   return u;

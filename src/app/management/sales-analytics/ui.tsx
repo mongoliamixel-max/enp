@@ -13,9 +13,9 @@ export const qty = (v: number | null | undefined) => (v == null ? "—" : format
 
 export function Kpi({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: "warning" }) {
   return (
-    <Card className="p-4">
+    <Card className="p-2.5">
       <p className="text-sm text-muted-foreground">{label}</p>
-      <p className={cn("mt-1 text-[22px] font-bold tabular-nums leading-tight", tone === "warning" && "text-warning")}>{value}</p>
+      <p className={cn("mt-1 text-[18px] font-bold tabular-nums leading-tight", tone === "warning" && "text-warning")}>{value}</p>
       {hint && <p className="mt-1 text-[13px] text-muted-foreground">{hint}</p>}
     </Card>
   );
@@ -33,9 +33,9 @@ export function SourceBadge({ source }: { source: ChannelSource | string }) {
  */
 export function BarList({ rows, format = money, empty = "Өгөгдөл алга" }: { rows: { key: string; label: string; value: number; href?: string }[]; format?: (v: number) => string; empty?: string }) {
   const max = Math.max(0, ...rows.map((r) => r.value));
-  if (!rows.length || max <= 0) return <p className="py-6 text-center text-[15px] text-muted-foreground">{empty}</p>;
+  if (!rows.length || max <= 0) return <p className="py-3 text-center text-[15px] text-muted-foreground">{empty}</p>;
   return (
-    <ul className="space-y-2">
+    <ul className="space-y-1">
       {rows.map((r) => {
         const label = r.href ? (
           <Link href={r.href} className="truncate font-medium hover:underline">
@@ -61,25 +61,25 @@ export function BarList({ rows, format = money, empty = "Өгөгдөл алга
 /** Vertical bars over time (one series). Labels are thinned so they never collide. */
 export function TrendBars({ rows, format = money }: { rows: { key: string; value: number }[]; format?: (v: number) => string }) {
   const max = Math.max(0, ...rows.map((r) => r.value));
-  if (!rows.length || max <= 0) return <p className="py-6 text-center text-[15px] text-muted-foreground">Өгөгдөл алга</p>;
-  const every = Math.max(1, Math.ceil(rows.length / 8));
+  if (!rows.length || max <= 0) return <p className="py-3 text-center text-[15px] text-muted-foreground">Өгөгдөл алга</p>;
+  const every = Math.max(1, Math.ceil(rows.length / 5));
   return (
-    <div>
-      <div className="flex h-40 items-end gap-[2px]" role="img" aria-label={`Хамгийн их: ${format(max)}`}>
+    <div className="overflow-x-auto">
+      <div style={{ minWidth: rows.length * 5 }}>
+      <div className="flex h-28 items-end gap-[2px]" role="img" aria-label={`Хамгийн их: ${format(max)}`}>
         {rows.map((r) => (
           <div key={r.key} className="group relative flex h-full min-w-0 flex-1 items-end" title={`${r.key}: ${format(r.value)}`}>
             <div className="w-full rounded-t-[4px] bg-primary group-hover:bg-primary-hover" style={{ height: `${Math.max(1, (r.value / max) * 100)}%` }} />
           </div>
         ))}
       </div>
-      <div className="mt-1 flex gap-[2px] text-[11px] text-muted-foreground">
-        {rows.map((r, i) => (
-          <span key={r.key} className="min-w-0 flex-1 truncate text-center">
-            {i % every === 0 ? r.key.slice(5) || r.key : ""}
-          </span>
+      <div className="mt-1 flex justify-between text-[11px] text-muted-foreground">
+        {rows.filter((_, i) => i === rows.length - 1 || (i % every === 0 && i + every <= rows.length)).map(r => (
+          <span key={r.key}>{r.key}</span>
         ))}
       </div>
       <p className="mt-1 text-right text-[12px] text-muted-foreground">Дээд утга: {format(max)}</p>
+      </div>
     </div>
   );
 }

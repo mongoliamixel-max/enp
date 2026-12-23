@@ -1,10 +1,12 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { searchPeople } from "@/lib/employee-search";
+import { pickerPeople, filterEligible } from "@/server/directory";
 import { prisma } from "@/server/db";
-import { fetchEmployees, getAccessToken, parseEmployeeList, sendNotification, fetchCompany } from "@/server/timely/client";
-import { testConnection } from "@/server/timely/service";
+import { fetchAttendanceSummary, fetchEmployees, getAccessToken, parseEmployeeList, sendNotification, fetchCompany } from "@/server/timely/client";
+import { grantedScopes, testConnection } from "@/server/timely/service";
 import { dispatchNotifications, enqueue, retryNotification, MAX_ATTEMPTS } from "@/server/notifications/outbox";
 import { getSettings, setSetting } from "@/server/settings";
-import { json, mockFetch, mkEmp, resetDb, sentOk, setLiveTimely, setMockTimely, tokenOk } from "./helpers";
+import { org, json, mockFetch, mkEmp, resetDb, sentOk, setLiveTimely, setMockTimely, tokenOk } from "./helpers";
 
 const realFetch = globalThis.fetch;
 afterAll(() => {
@@ -19,7 +21,49 @@ beforeEach(async () => {
 
 const BASE = "https://api.timely.mn/openapi";
 
+it("finds recipients by Mongolian phone only in admin notification pickers", async () => {
+  const { admin, mgr, e1, fin } = await org();
+  await prisma.employee.update({ where: { id: e1.id }, data: { phone: "99112233" } });
+  const list = await pickerPeople(admin, "notify");
+  for (const query of ["99112233", "+976 9911-2233", "97699112233", "9911"]) {
+    expect(searchPeople(list, query).map(p => p.id)).toEqual([e1.id]);
+  }
+  expect(searchPeople(list, "99112233", fin.id)).toHaveLength(0);
+  expect(searchPeople(list, "12399112233")).toHaveLength(0);
+  expect(await pickerPeople(mgr, "notify")).toHaveLength(0);
+  expect((await pickerPeople(mgr, "assign")).some(p => "phone" in p)).toBe(false);
+  await prisma.employee.update({ where: { id: e1.id }, data: { notificationsEnabled: false } });
+  expect(await filterEligible(admin, "notify", [e1.id])).toEqual([]);
+});
+
 describe("Timely API нэвтрэлт", () => {
+  it("reads the Timely summary by phone or ID without exposing the register", async () => {
+    setLiveTimely();
+    const result = { workerId: 42, register: "private", workedDays: 4, workedHours: 31.5,
+      supposedWorkDays: 5, supposedWorkHours: 40, supposedWorkDaysOfMonth: 22 };
+    const calls = mockFetch(url => url.endsWith("/auth/token") ? tokenOk(["attendance:read"]) : json(200, { success: true, result }));
+    const from = "2026-12-01", to = "2026-12-05";
+    const summary = await fetchAttendanceSummary({ phone: "+976 1234-5678" }, from, to);
+    expect(summary.workedHours).toBe(31.5);
+    expect(summary).not.toHaveProperty("register");
+    expect(calls[1].url).toBe(BASE + "/employees/attendance-summary?dateFrom=2026-12-01&dateTo=2026-12-05&phone=12345678");
+    expect(calls[1].headers.authorization).toMatch(/^Bearer eyJ/);
+    await expect(fetchAttendanceSummary({ workerId: 42 }, from, to)).resolves.toMatchObject({ workerId: 42 });
+    await expect(fetchAttendanceSummary({ workerId: 43 }, from, to)).rejects.toMatchObject({ kind: "invalid_response" });
+    await expect(fetchAttendanceSummary({ phone: "123" }, from, to)).rejects.toMatchObject({ kind: "validation" });
+    await expect(fetchAttendanceSummary({ workerId: 42 }, to, from)).rejects.toMatchObject({ kind: "validation" });
+    expect(calls).toHaveLength(4);
+  });
+
+  it("does not reuse scopes from another key", async () => {
+    setLiveTimely();
+    mockFetch(() => tokenOk(["notification:send"]));
+    await testConnection();
+    expect(await grantedScopes()).toEqual(["notification:send"]);
+    process.env.TIMELY_API_KEY = "timely_sk_other_test_key";
+    expect(await grantedScopes()).toEqual([]);
+  });
+
   it("POST /auth/token-оор токен авч кэшлэнэ; 401 үед нэг удаа шинэчилнэ", async () => {
     setLiveTimely();
     let companyCalls = 0;

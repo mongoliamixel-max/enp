@@ -1,20 +1,26 @@
 "use client";
-import { ActionForm, SubmitButton } from "@/components/ui/action-form";
+import { useActionState } from "react";
+import { ActivateForm } from "../activate/activate-form";
+import { Alert } from "@/components/ui/alert";
+import { SubmitButton } from "@/components/ui/action-form";
 import { Field, Input } from "@/components/ui/input";
 import { loginAction } from "@/app/actions/auth";
 
 export function LoginForm() {
+  const [state, action] = useActionState(loginAction, null);
+  if (state?.step === 2) return <ActivateForm initial={state} />;
   return (
-    <ActionForm action={loginAction} className="space-y-4">
+    <form action={action} className="space-y-4">
       <Field label="Утасны дугаар эсвэл нэвтрэх нэр" htmlFor="login">
         <Input id="login" name="login" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required inputMode="text" />
       </Field>
-      <Field label="Нууц үг" htmlFor="password">
+      <Field label="Нууц үг эсвэл түр нууц үг" htmlFor="password">
         <Input id="password" name="password" type="password" autoComplete="current-password" required />
       </Field>
+      {state?.error && <Alert variant="error">{state.error}</Alert>}
       <SubmitButton className="w-full" pendingText="Нэвтэрч байна…">
         Нэвтрэх
       </SubmitButton>
-    </ActionForm>
+    </form>
   );
 }

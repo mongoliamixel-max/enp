@@ -93,15 +93,18 @@ export default async function ManagementTasksPage({ searchParams }: { searchPara
                     <TR key={t.id}>
                       <TD>
                         <span className="font-semibold">{t.title}</span>
-                        <span className="block text-sm text-muted-foreground">{formatDateTime(t.createdAt)}</span>
+                        <span className="block text-[13px] text-muted-foreground">{formatDateTime(t.createdAt)}</span>
                       </TD>
                       <TD>{t.creator.fullName}</TD>
                       <TD className="max-w-xs">
-                        {s.live.map((a) => (
-                          <span key={a.id} className="block text-sm">
+                        <details open={s.live.length <= 2} className="[&:not([open])]:text-primary">
+                          <summary className={s.live.length <= 2 ? "hidden" : "cursor-pointer"}>{s.live.length} хариуцагч</summary>
+                          {s.live.map((a) => (
+                          <span key={a.id} className="block text-[13px]">
                             {a.employee.fullName} — <span className="text-muted-foreground">{isAssigneeStatus(a.status) ? STATUS_LABELS[a.status] : a.status}</span>
                           </span>
                         ))}
+                        </details>
                       </TD>
                       <TD className="whitespace-nowrap">{formatDue(t.deadline, now)}</TD>
                       <TD>
@@ -122,16 +125,16 @@ export default async function ManagementTasksPage({ searchParams }: { searchPara
               </TBody>
             </Table>
           </div>
-          <div className="space-y-3 md:hidden">
+          <div className="space-y-2 md:hidden">
             {tasks.map((t) => {
               const s = summary(t);
               return (
-                <Card key={t.id} className="p-4">
+                <Card key={t.id} className="p-3">
                   <div className="flex items-start justify-between gap-3">
                     <p className="font-semibold">{t.title}</p>
                     {t.status === "CANCELLED" ? <Badge variant="outline">Цуцалсан</Badge> : s.overdue ? <Badge variant="destructive">Хэтэрсэн</Badge> : <Badge variant="primary">{s.done}/{s.live.length}</Badge>}
                   </div>
-                  <p className="text-[15px] text-muted-foreground">
+                  <p className="text-[13px] text-muted-foreground">
                     {t.creator.fullName} · {formatDue(t.deadline, now)}
                   </p>
                   <p className="mt-1 text-sm">{s.live.map((a) => a.employee.fullName).join(", ")}</p>

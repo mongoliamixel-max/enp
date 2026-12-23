@@ -4,10 +4,11 @@ import { timelyEnv } from "@/server/env";
 import { getAllowlist, getSettings, intSetting, jsonList, NOTIFY_TEST_LIMIT } from "@/server/settings";
 import { pickerPeople } from "@/server/directory";
 import { syncAllowed } from "@/server/timely/sync";
-import { grantedScopes, isMock, notificationsLive, REQUEST_AUTOMATION_GAPS, REQUIRED_SCOPES, ALL_SCOPES, OPTIONAL_SCOPES, SCOPE_PURPOSE, type AttendanceCheck } from "@/server/timely/service";
+import { scopesCurrent, grantedScopes, isMock, notificationsLive, REQUEST_AUTOMATION_GAPS, REQUIRED_SCOPES, ALL_SCOPES, OPTIONAL_SCOPES, SCOPE_PURPOSE, type AttendanceCheck } from "@/server/timely/service";
 import { attendancePreconditions, nextRuleRun, parseWeekdays, type AttendanceSummary, type RuleConfig } from "@/server/automation/attendance";
 import {
   activateNotificationsAction,
+  attendanceSummaryAction,
   checkAttendanceAction,
   deactivateNotificationsAction,
   previewAutomationAction,
@@ -26,10 +27,10 @@ import { Badge } from "@/components/ui/badge";
 import { Alert } from "@/components/ui/alert";
 import { ActionForm, SubmitButton } from "@/components/ui/action-form";
 import { Sheet } from "@/components/ui/sheet";
-import { Field, Input } from "@/components/ui/input";
+import { Field, Input, Select } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { EmployeePicker } from "@/components/employee-picker";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, ubDayKey } from "@/lib/format";
 import { RULE_LABELS } from "@/lib/employee-status";
 import { AutomationCard, type RuleView } from "./automation-card";
 
@@ -75,6 +76,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 export default async function TimelyPage() {
   const me = await adminPage();
   const now = new Date();
+  const today = ubDayKey(now);
   const env = timelyEnv();
   const mock = isMock();
   const [s, scopes, live, allow, rules, departments, people, lastSync] = await Promise.all([
@@ -89,7 +91,7 @@ export default async function TimelyPage() {
   ]);
   const automationPeople = await pickerPeople(me, "automation");
   const missing = mock ? [] : REQUIRED_SCOPES.filter((x) => !scopes.includes(x));
-  const checked = Boolean(s["timely.scopesCheckedAt"]) || mock;
+  const checked = scopesCurrent(s) || mock;
   let quota: { sends?: { limit: number; remaining: number }; broadcasts?: { limit: number; remaining: number }; resetsAt?: string; at?: string } | null = null;
   let attCheck: AttendanceCheck | null = null;
   try {
@@ -140,9 +142,9 @@ export default async function TimelyPage() {
 
   return (
     <>
-      <PageHeader title="Timely тохиргоо" subtitle="Timely OpenAPI холболт, ажилтны синк, мэдэгдэл ба автомат сануулга. API түлхүүр зөвхөн серверийн орчны хувьсагчид хадгалагдана." />
+      <PageHeader title="Timely тохиргоо" subtitle="Timely OpenAPI холболт, ажилтны синк, мэдэгдэл ба автомат сануулга. API түлхүүрийг зөвхөн сервер уншина." />
 
-      {mock && <Alert variant="warning" className="mb-4">Туршилтын (MOCK) горим: TIMELY_API_KEY тохируулаагүй эсвэл TIMELY_MOCK=true. Жинхэнэ Timely-д юу ч илгээхгүй.</Alert>}
+      {mock && <Alert variant="warning" className="mb-4">Туршилтын (MOCK) горим: түлхүүр тохируулаагүй эсвэл TIMELY_MOCK=true. Жинхэнэ Timely-д юу ч илгээхгүй.</Alert>}
       {paused && (
         <Alert variant="error" className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <span>
@@ -163,7 +165,9 @@ export default async function TimelyPage() {
             <Row label="Холболтын төлөв">
               {mock ? <Badge variant="warning">Туршилт (MOCK)</Badge> : !checked ? <Badge>Шалгаагүй</Badge> : s["timely.lastApiErrorAt"] && s["timely.lastApiErrorAt"] > (s["timely.lastApiSuccessAt"] || "") ? <Badge variant="destructive">Алдаатай</Badge> : <Badge variant="success">Холбогдсон</Badge>}
             </Row>
-            {s["timely.companyName"] && <Row label="Байгууллага">{s["timely.companyName"]}</Row>}
+            <Row label="Түлхүүрийн эх үүсвэр">{env.keySource === "env" ? "Серверийн орчны хувьсагч" : env.apiKey ? "timely.local.json" : "timely.local.json файлын apiKey утгыг шалгана уу"}</Row>
+            {!mock && env.apiKey && !checked && <p className="py-2 text-sm">Энэ түлхүүрийн эрхийг шалгаагүй байна. Холболт шалгах товчийг дарна уу.</p>}
+            {checked && s["timely.companyName"] && <Row label="Байгууллага">{s["timely.companyName"]}</Row>}
             <Row label="Орчны тохиргоо">
               <span className="flex flex-wrap gap-1 sm:justify-end">
                 <Badge variant={env.apiKey ? "success" : "outline"}>API түлхүүр {env.apiKey ? "тохируулсан" : "алга"}</Badge>
@@ -173,7 +177,7 @@ export default async function TimelyPage() {
               </span>
             </Row>
             <Row label="Сүүлд амжилттай API хүсэлт">{s["timely.lastApiSuccessAt"] ? formatDateTime(s["timely.lastApiSuccessAt"]) : "—"}</Row>
-            {s["timely.lastApiError"] && (
+            {checked && s["timely.lastApiError"] && s["timely.lastApiErrorAt"] > (s["timely.lastApiSuccessAt"] || "") && (
               <Row label="Сүүлийн алдаа">
                 <span className="text-destructive">
                   {formatDateTime(s["timely.lastApiErrorAt"])} · {s["timely.lastApiError"]}
@@ -212,10 +216,34 @@ export default async function TimelyPage() {
               );
             })}
             {checked && missing.length > 0 && <p className="py-3 text-sm text-muted-foreground">Дутуу эрхийг Timely Admin дээр API түлхүүрт нэмж өгөх шаардлагатай. Түлхүүрийг солих шаардлагагүй бол серверийн тохиргоо өөрчлөгдөхгүй.</p>}
-            {s["timely.scopesCheckedAt"] && <p className="py-3 text-sm text-muted-foreground">Шалгасан: {formatDateTime(s["timely.scopesCheckedAt"])}</p>}
+            {checked && s["timely.scopesCheckedAt"] && <p className="py-3 text-sm text-muted-foreground">Шалгасан: {formatDateTime(s["timely.scopesCheckedAt"])}</p>}
           </Card>
         </section>
       </div>
+
+      <SectionTitle>Ажилтны ирцийн товчоо</SectionTitle>
+      <Card className="p-3">
+        <ActionForm action={attendanceSummaryAction} showSuccessInline>
+          <div className="grid items-end gap-2 sm:grid-cols-2 xl:grid-cols-5">
+            <Field label="Хайх төрөл" htmlFor="summary-type">
+              <Select id="summary-type" name="lookup">
+                <option value="phone">Утасны дугаар</option>
+                <option value="workerId">Timely ажилтны дугаар</option>
+              </Select>
+            </Field>
+            <Field label="Дугаар" htmlFor="summary-id">
+              <Input id="summary-id" name="identifier" type="tel" required autoComplete="off" />
+            </Field>
+            <Field label="Эхлэх огноо" htmlFor="summary-from">
+              <Input id="summary-from" name="dateFrom" type="date" defaultValue={today.slice(0, 8) + "01"} required />
+            </Field>
+            <Field label="Дуусах огноо" htmlFor="summary-to">
+              <Input id="summary-to" name="dateTo" type="date" defaultValue={today} required />
+            </Field>
+            <SubmitButton pendingText="Уншиж байна…">Товчоо харах</SubmitButton>
+          </div>
+        </ActionForm>
+      </Card>
 
       <SectionTitle>Үйлдэл</SectionTitle>
       <Card className="p-4">
@@ -241,22 +269,25 @@ export default async function TimelyPage() {
               </p>
             )}
           </ActionForm>
-          <Sheet trigger="Туршилтын мэдэгдэл илгээх" triggerClassName="w-full" title="Туршилтын мэдэгдэл" description="Зөвхөн нэг хүнд, таны баталгаажуулснаар илгээнэ. Timely-н өдрийн квотоос 1 хасагдана.">
+          {!live || (testMode && !allow.length) ? (
+            <a className="block rounded-md bg-warning-soft px-3 py-2 text-sm text-warning underline" href="#delivery">
+              {!live ? "Туршилтаар илгээхийн өмнө бодит илгээлтийг идэвхжүүлнэ үү." : "Туршилтын жагсаалтад ажилтан нэмнэ үү."}
+            </a>
+          ) : <Sheet trigger="Туршилтын мэдэгдэл илгээх" triggerClassName="w-full" title="Туршилтын мэдэгдэл" description="Зөвхөн нэг хүнд, таны баталгаажуулснаар илгээнэ. Timely-н өдрийн квотоос 1 хасагдана.">
             <ActionForm action={sendTestNotificationAction} className="space-y-4">
-              <EmployeePicker name="employeeId" label="Хүлээн авагч" multiple={false} people={people} placeholder="Ажилтан сонгох" />
+              <EmployeePicker name="employeeId" label="Хүлээн авагч" multiple={false} people={testMode ? people.filter(p => allow.includes(p.id)) : people} placeholder="Ажилтан сонгох" />
               <label className="flex min-h-11 items-start gap-3 text-[15px]">
                 <input type="checkbox" name="confirmTest" className="mt-0.5 h-5 w-5 accent-[#772C7C]" />
                 Сонгосон хүнд туршилтын мэдэгдэл илгээхийг зөвшөөрч байна.
               </label>
-              {!live && <p className="text-sm text-muted-foreground">Жинхэнэ мэдэгдэл идэвхжээгүй тул зөвхөн бүртгэгдэнэ (утсанд очихгүй).</p>}
               <SubmitButton className="w-full">Илгээх</SubmitButton>
             </ActionForm>
-          </Sheet>
+          </Sheet>}
         </div>
       </Card>
 
       <div className="mt-2 grid gap-4 lg:grid-cols-2">
-        <section>
+        <section id="delivery" className="scroll-mt-20">
           <SectionTitle>Мэдэгдэл илгээх эрх</SectionTitle>
           <Card className="space-y-4 p-4">
             <div className="flex flex-wrap items-center gap-2">

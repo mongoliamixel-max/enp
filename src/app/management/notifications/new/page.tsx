@@ -25,6 +25,7 @@ export default async function NewNotificationPage() {
         action={sendNotificationAction}
         people={people}
         confirmAbove={intSetting(s["notify.confirmAbove"], 20, 1, 1000)}
+        live={live}
         testMode={live && s["timely.notifyTestMode"] !== "false"}
         defaults={{ title: "", body: "", recipients: [], scheduled: false, repeat: "ONCE", date: ubDayKey(new Date()), time: "09:00", weekdays: [1, 2, 3, 4, 5] }}
       />

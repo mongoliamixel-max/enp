@@ -18,6 +18,11 @@ export default defineConfig({
     env: {
       DATABASE_URL: testUrl,
       SCHEDULER_ENABLED: "false",
+      BTGT_LOGIN_URL: "",
+      BTGT_USERNAME_FIELD: "",
+      BTGT_PASSWORD_FIELD: "",
+      BTGT_LOGIN_MODE: "",
+      BTGT_LOGIN_PAGE_URL: "",
       TIMELY_API_KEY: "",
       TIMELY_NOTIFICATIONS_ENABLED: "false",
       TIMELY_EMPLOYEE_SYNC_ENABLED: "false",

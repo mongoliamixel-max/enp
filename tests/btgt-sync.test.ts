@@ -6,9 +6,10 @@ import fs from "fs";
 import path from "path";
 import { prisma } from "@/server/db";
 import { resetDb } from "./helpers";
-import type { BtgtSource } from "@/server/btgt/client";
+import { btgtEnv } from "@/server/btgt/config";
+import { BtgtClient, type BtgtSource } from "@/server/btgt/client";
 import { BtgtHttpError, BtgtRateLimitError } from "@/server/btgt/http";
-import { cancelSyncJob, createSyncJob, jobProgress, retryFailedTasks, runSyncBatch, SyncError } from "@/server/btgt/sync";
+import { continueActiveSync, cancelSyncJob, createSyncJob, jobProgress, retryFailedTasks, runSyncBatch, scheduledBtgtSync, SyncError } from "@/server/btgt/sync";
 import { reclassifyOrders } from "@/server/btgt/classify";
 
 const fx = (name: string) => fs.readFileSync(path.join(__dirname, "fixtures/btgt", name), "utf8");
@@ -37,7 +38,7 @@ class FakeSource implements BtgtSource {
 async function drain(src: BtgtSource, max = 20) {
   let last;
   for (let i = 0; i < max; i++) {
-    last = await runSyncBatch({ source: src, maxRequests: 50, now: NOW, ignoreSwitch: true });
+    last = await runSyncBatch({ source: src, maxRequests: 50, now: NOW });
     if (last.jobStatus !== "RUNNING" || last.status === "DEFERRED") break;
   }
   return last!;
@@ -47,6 +48,24 @@ describe("BTGT синк", () => {
   beforeEach(async () => {
     await resetDb();
     process.env.BTGT_REQUEST_DELAY_MS = "0";
+  });
+
+  it("persists only a verified encrypted session and reuses it across clients", async () => {
+    const env = { ...btgtEnv(), username: "fixture", password: "fixture-password", sessionKey: "fixture-session-key" };
+    const client = new BtgtClient(env, async (url, init) => {
+      if (init.method === "POST") return new Response("ok", { headers: { "Set-Cookie": "sid=fixture-token; Secure; Path=/" } });
+      return new Response(url.endsWith("ClosedOrderList") ? fx("closed-order-list.html") : fx("login.html"));
+    });
+    await client.login();
+    const row = await prisma.btgtConnection.findUniqueOrThrow({ where: { id: "default" } });
+    expect(row.sessionData).toBeTruthy();
+    expect(row.sessionData).not.toContain("fixture-token");
+    const restored = new BtgtClient(env, async (_, init) => {
+      expect(new Headers(init.headers).get("cookie")).toBe("sid=fixture-token");
+      return new Response(fx("closed-order-list.html"));
+    });
+    await restored.shipmentList("2026-12-22", "2026-12-22");
+    expect(restored.requests).toBe(1);
   });
 
   it("ачилт → захиалга → падаан; дахин татахад давхардахгүй", async () => {
@@ -93,6 +112,24 @@ describe("BTGT синк", () => {
     expect(items).toHaveLength(5);
   });
 
+  it("continues small batches and merges three overlapping imports by external ID", async () => {
+    for (const [i, from] of ["2026-12-01", "2026-12-10", "2026-12-20"].entries()) {
+      const src = new FakeSource();
+      if (i > 0) {
+        const page = src.page.bind(src);
+        src.page = async path => (await page(path)).replace("900002", "900003").replace("102,400", "103,400");
+      }
+      const job = await createSyncJob({ from, to: "2026-12-21", now: NOW });
+      const batch = () => runSyncBatch({ source: src, maxRequests: 1, now: NOW });
+      await continueActiveSync(await batch(), batch, 0);
+      expect(await jobProgress(job.id)).toMatchObject({ status: "COMPLETED", shipmentsTotal: 2, ordersFound: 2, ordersDone: 2 });
+    }
+    expect(await prisma.btgtOrder.count()).toBe(3);
+    expect(await prisma.btgtOrderItem.count()).toBe(18);
+    const updated = await prisma.btgtOrder.findUniqueOrThrow({ where: { externalId: "900001" } });
+    expect(updated.orderAmount?.toString()).toBe("103400");
+  });
+
   it("давхар идэвхтэй таталт үүсгэхгүй", async () => {
     await createSyncJob({ from: "2026-12-20", to: "2026-12-21", now: NOW });
     await expect(createSyncJob({ from: "2026-12-20", to: "2026-12-21", now: NOW })).rejects.toBeInstanceOf(SyncError);
@@ -133,21 +170,21 @@ describe("BTGT синк", () => {
       throw new BtgtRateLimitError(120_000, 429);
     };
     const job = await createSyncJob({ from: "2026-12-20", to: "2026-12-20", now: NOW });
-    const r = await runSyncBatch({ source: src, now: NOW, ignoreSwitch: true });
+    const r = await runSyncBatch({ source: src, now: NOW });
     expect(r.status).toBe("DEFERRED");
     const t = await prisma.btgtSyncTask.findFirstOrThrow({ where: { jobId: job.id } });
     expect(t.status).toBe("PENDING");
     expect(t.attempts).toBe(0);
     expect(t.nextAttemptAt.getTime()).toBeGreaterThan(Date.now() + 100_000);
     // the next batch does not touch BTGT before then
-    const again = await runSyncBatch({ source: src, now: NOW, ignoreSwitch: true });
+    const again = await runSyncBatch({ source: src, now: NOW });
     expect(again.requests).toBe(0);
   });
 
   it("багц нэг удаад хязгаартай тооны хүсэлт явуулна", async () => {
     const src = new FakeSource();
     await createSyncJob({ from: "2026-12-20", to: "2026-12-21", now: NOW });
-    const r = await runSyncBatch({ source: src, maxRequests: 2, now: NOW, ignoreSwitch: true });
+    const r = await runSyncBatch({ source: src, maxRequests: 2, now: NOW });
     expect(r.requests).toBe(2);
     expect(r.jobStatus).toBe("RUNNING");
   });
@@ -157,18 +194,21 @@ describe("BTGT синк", () => {
     await cancelSyncJob(job.id);
     expect((await jobProgress(job.id))?.status).toBe("CANCELLED");
     expect(await prisma.btgtSyncTask.count({ where: { jobId: job.id, status: "PENDING" } })).toBe(0);
-    expect((await runSyncBatch({ source: new FakeSource(), now: NOW, ignoreSwitch: true })).status).toBe("IDLE");
+    expect((await runSyncBatch({ source: new FakeSource(), now: NOW })).status).toBe("IDLE");
   });
 
-  it("BTGT_SYNC_ENABLED=false үед юу ч татахгүй; холбогдоогүй үед жинхэнэ клиент ажиллахгүй", async () => {
-    process.env.BTGT_SYNC_ENABLED = "false";
-    expect((await runSyncBatch({ now: NOW })).status).toBe("DISABLED");
-    process.env.BTGT_SYNC_ENABLED = "true";
+  it("schedules connected accounts by default, respecting an explicit admin pause", async () => {
+    await prisma.btgtConnection.create({ data: { id: "default", status: "CONNECTED" } });
+    expect(await scheduledBtgtSync(NOW, { dryRun: true })).toEqual({ wouldCreate: { from: "2026-12-21", to: "2026-12-23" } });
+    await prisma.systemSetting.create({ data: { key: "btgt.autoEnabled", value: "false" } });
+    expect(await scheduledBtgtSync(NOW, { dryRun: true })).toMatchObject({ wouldRunBatch: false });
+  });
+
+  it("холбогдоогүй үед жинхэнэ клиент ажиллахгүй", async () => {
     await createSyncJob({ from: "2026-12-20", to: "2026-12-20", now: NOW });
     const r = await runSyncBatch({ now: NOW });
     expect(r.status).toBe("STOPPED");
     expect(r.requests).toBe(0);
-    process.env.BTGT_SYNC_ENABLED = "false";
   });
 
   it("суваг: харилцагчийн суваг ХТ-ийн сувгаас давамгайлна; түүхэн хуваарилалт", async () => {

@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { adminPage, adminTitle } from "@/server/page-guards";
 import { prisma } from "@/server/db";
 import { scheduleStatusAction, retryBatchAction } from "@/app/actions/admin";
@@ -136,7 +135,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
                     <p className="font-semibold">{s.title}</p>
                     <Badge variant={st.variant}>{st.label}</Badge>
                   </div>
-                  <p className="text-sm text-muted-foreground">{truncate(s.body, 120)}</p>
+                  {s.body.trim() !== s.title.trim() && <p className="text-sm text-muted-foreground">{truncate(s.body, 120)}</p>}
                   <p className="mt-1 text-sm">
                     {repeatText(s)} · {s._count.recipients} хүлээн авагч
                     {s.status === "ACTIVE" && s.nextRunAt ? ` · Дараагийнх: ${formatDateTime(s.nextRunAt)}` : ""}
@@ -169,11 +168,6 @@ export default async function NotificationsPage({ searchParams }: { searchParams
         <EmptyState
           title={tab === "recurring" ? "Давтамжтай мэдэгдэл алга" : "Товлосон мэдэгдэл алга"}
           text="«Мэдэгдэл илгээх» товчоор шинээр үүсгэнэ."
-          action={
-            <Link href="/management/notifications/new" className="font-semibold text-primary">
-              Мэдэгдэл илгээх →
-            </Link>
-          }
         />
       )}
     </>

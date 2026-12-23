@@ -6,25 +6,25 @@ import { cn } from "@/lib/utils";
 export function Table({ className, ...props }: React.TableHTMLAttributes<HTMLTableElement>) {
   return (
     <div className="overflow-x-auto rounded-[var(--radius-lg)] border border-border bg-white">
-      <table className={cn("w-full border-collapse text-left text-[15px]", className)} {...props} />
+      <table className={cn("w-full border-collapse text-left text-[13px] leading-[1.4] tabular-nums [&_tbody_tr:hover]:bg-muted/60", className)} {...props} />
     </div>
   );
 }
-export const THead = (p: React.HTMLAttributes<HTMLTableSectionElement>) => <thead className="border-b border-border bg-muted/60 text-sm text-muted-foreground" {...p} />;
+export const THead = (p: React.HTMLAttributes<HTMLTableSectionElement>) => <thead className="border-b border-border bg-muted/60 text-xs text-muted-foreground" {...p} />;
 export const TBody = (p: React.HTMLAttributes<HTMLTableSectionElement>) => <tbody className="divide-y divide-border" {...p} />;
-export const TR = ({ className, ...p }: React.HTMLAttributes<HTMLTableRowElement>) => <tr className={cn("align-top", className)} {...p} />;
-export const TH = ({ className, ...p }: React.ThHTMLAttributes<HTMLTableCellElement>) => <th scope="col" className={cn("px-4 py-3 font-semibold whitespace-nowrap", className)} {...p} />;
-export const TD = ({ className, ...p }: React.TdHTMLAttributes<HTMLTableCellElement>) => <td className={cn("px-4 py-3", className)} {...p} />;
+export const TR = ({ className, ...p }: React.HTMLAttributes<HTMLTableRowElement>) => <tr className={cn("align-middle", className)} {...p} />;
+export const TH = ({ className, ...p }: React.ThHTMLAttributes<HTMLTableCellElement>) => <th scope="col" className={cn("px-2.5 py-2 font-semibold whitespace-nowrap", className)} {...p} />;
+export const TD = ({ className, ...p }: React.TdHTMLAttributes<HTMLTableCellElement>) => <td className={cn("px-2.5 py-1.5", className)} {...p} />;
 
 /** Server-side pagination links (?page=N, keeping the other query parameters). */
-export function Pagination({ page, pages, total, base }: { page: number; pages: number; total: number; base: string }) {
-  if (pages <= 1) return <p className="mt-3 text-sm text-muted-foreground">Нийт {total}</p>;
+export function Pagination({ page, pages, total, base, showTotal = true }: { showTotal?: boolean; page: number; pages: number; total: number; base: string }) {
+  if (pages <= 1) return showTotal && total > 0 ? <p className="mt-2 text-xs text-muted-foreground">Нийт {total}</p> : null;
   const href = (p: number) => `${base}${base.includes("?") ? "&" : "?"}page=${p}`;
-  const btn = "inline-flex min-h-11 min-w-11 items-center justify-center rounded-[var(--radius-md)] border border-border bg-white px-3 text-[15px] font-semibold";
+  const btn = "inline-flex min-h-11 min-w-11 md:min-h-8 items-center justify-center rounded-[var(--radius-md)] border border-border bg-white px-3 text-[13px] font-semibold";
   return (
-    <nav aria-label="Хуудаслалт" className="mt-3 flex flex-wrap items-center justify-between gap-3">
+    <nav aria-label="Хуудаслалт" className="mt-2 flex flex-wrap items-center justify-between gap-2">
       <p className="text-sm text-muted-foreground">
-        Нийт {total} · {page}/{pages} хуудас
+        {showTotal && `Нийт ${total} · `}{page}/{pages} хуудас
       </p>
       <div className="flex gap-2">
         {page > 1 ? (

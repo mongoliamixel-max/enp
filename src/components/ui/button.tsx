@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 
-// shadcn/ui-style button. Every size keeps a touch target of at least 44px.
+// shadcn/ui-style button. Keep larger tap targets on phones.
 export type ButtonVariant = "default" | "secondary" | "outline" | "ghost" | "destructive" | "link";
 export type ButtonSize = "default" | "sm" | "lg" | "icon";
 
@@ -14,8 +14,8 @@ export function buttonVariants({ variant = "default", size = "default", classNam
     variant === "ghost" && "text-foreground hover:bg-muted",
     variant === "destructive" && "bg-destructive text-white hover:opacity-90",
     variant === "link" && "text-primary underline-offset-4 hover:underline",
-    size === "default" && "min-h-12 px-5 text-base",
-    size === "sm" && "min-h-11 px-4 text-[15px]",
+    size === "default" && "min-h-11 px-4 text-sm md:min-h-10",
+    size === "sm" && "min-h-11 px-3 text-sm md:min-h-9 md:text-[13px]",
     size === "lg" && "min-h-14 px-6 text-lg",
     size === "icon" && "h-11 w-11",
     className,

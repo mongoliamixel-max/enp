@@ -7,7 +7,7 @@
 // Retry-After. Cookies, passwords and raw HTML are never logged.
 import { CookieJar } from "tough-cookie";
 import { btgtEnv, type BtgtEnv } from "@/server/btgt/config";
-import { safeUrl, BtgtUrlError } from "@/server/btgt/urls";
+import { CUSTOMER_ORDERS_PATH, safeUrl, BtgtUrlError } from "@/server/btgt/urls";
 
 export class BtgtHttpError extends Error {
   constructor(
@@ -39,7 +39,11 @@ export type FetchImpl = (url: string, init: RequestInit) => Promise<Response>;
 export type HttpResponse = { status: number; url: string; html: string; redirectedTo: string[] };
 
 const MAX_REDIRECTS = 5;
-const MAX_BODY = 8 * 1024 * 1024; // 8 MB of HTML is far more than any real page
+export class BtgtBodyTooLarge extends BtgtHttpError {
+  constructor() { super("BTGT хариу хэт том", 413); }
+}
+
+const MAX_BODY = 8 * 1024 * 1024; // Per response, before building the HTML tree.
 
 /** Retry-After seconds or HTTP date -> milliseconds (bounded 5 s .. 30 min). */
 export function retryAfterMs(header: string | null, now = Date.now()): number {
@@ -75,10 +79,26 @@ export class BtgtHttp {
    * GET or POST (application/x-www-form-urlencoded) with cookies and validated
    * redirects. `purpose` selects which paths are allowed (see safeUrl).
    */
-  async request(href: string, opts: { method?: "GET" | "POST"; form?: Record<string, string | string[]>; purpose?: "read" | "login"; referer?: string } = {}): Promise<HttpResponse> {
+  async request(href: string, opts: { method?: "GET" | "POST"; form?: Record<string, string | string[]>; purpose?: "read" | "login"; referer?: string; ajax?: boolean; csrfHeader?: string } = {}): Promise<HttpResponse> {
     const purpose = opts.purpose ?? "read";
     let url = safeUrl(href, purpose, this.env);
     let method = opts.method ?? "GET";
+    // Only the two known report search forms may POST data.
+    if (purpose === "read" && method === "POST") {
+      const f = opts.form ?? {};
+      const exact = (...names: string[]) => names.length === Object.keys(f).length && names.every(k => Object.hasOwn(f, k));
+      const date = (v: unknown) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+      const shipments = url.pathname === "/index.php/home/index/ClosedOrderList" &&
+        exact("searchdate", "searchdate2", "closeId", "search") && f.closeId === "0";
+      const orders = url.pathname === CUSTOMER_ORDERS_PATH &&
+        exact("searchdate", "searchdate2", "manager[]", "searchRD", "searchNo", "huviarlalt", "devList", "search") &&
+        f.searchRD === "" && f.searchNo === "" && f.huviarlalt === "0" &&
+        typeof f.devList === "string" && /^[\d,]*$/.test(f.devList) &&
+        Array.isArray(f["manager[]"]) && f["manager[]"].every(id => /^\d+$/.test(id));
+      if (url.search || !date(f.searchdate) || !date(f.searchdate2) || f.search !== "Хайх" || !(shipments || orders)) {
+        throw new BtgtUrlError("Зөвхөн тайлангийн хайлт зөвшөөрнө");
+      }
+    }
     let body: string | undefined;
     if (opts.form) {
       const p = new URLSearchParams();
@@ -95,6 +115,12 @@ export class BtgtHttp {
       };
       const cookie = await this.jar.getCookieString(url.toString());
       if (cookie) headers.Cookie = cookie;
+      if (opts.ajax && purpose === "login" && method === "POST") {
+        headers["X-Requested-With"] = "XMLHttpRequest";
+        headers.Origin = url.origin;
+        headers.Accept = "application/json, text/javascript, */*; q=0.01";
+      }
+      if (opts.csrfHeader && method === "POST" && purpose === "login") headers["X-CSRF-Token"] = opts.csrfHeader;
       if (opts.referer) headers.Referer = opts.referer;
       if (body !== undefined) headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8";
       let res: Response;
@@ -115,14 +141,20 @@ export class BtgtHttp {
         if (!loc) throw new BtgtHttpError("Буруу чиглүүлэлт", res.status);
         let next: URL;
         try {
-          // A redirect may lead to the login form (session expired) or to a data page; anything else is refused.
-          next = safeUrl(new URL(loc, url).toString(), purpose, this.env);
-        } catch (e) {
-          try {
-            next = safeUrl(new URL(loc, url).toString(), "login", this.env);
-          } catch {
-            throw new BtgtUrlError(e instanceof Error ? `Чиглүүлэлтийг дагасангүй: ${e.message}` : "Чиглүүлэлтийг дагасангүй");
+          const target = new URL(loc, url);
+          // Treat a redirect to the login screen as expiry without forwarding the search.
+          if (purpose === "read" && target.origin === "https://app.gps.mn" &&
+              (target.pathname === "/" || /\/(login|signin)\/?$/i.test(target.pathname) ||
+               (this.env.loginUrl && target.pathname === safeUrl(this.env.loginUrl, "login", this.env).pathname))) {
+            throw new BtgtSessionExpiredError();
           }
+          next = safeUrl(target.href, purpose, this.env);
+          if (method === "POST" && ![301, 302, 303].includes(res.status)) {
+            throw new BtgtUrlError("POST хүсэлтийг давтан илгээхгүй");
+          }
+        } catch (error) {
+          if (error instanceof BtgtSessionExpiredError) throw error;
+          throw new BtgtUrlError("Чиглүүлэлтийг дагасангүй");
         }
         redirectedTo.push(next.pathname);
         // 303 (and 301/302 after POST, as browsers do) continue with GET.
@@ -137,10 +169,25 @@ export class BtgtHttp {
       if (res.status >= 500) throw new BtgtHttpError(`BTGT серверийн алдаа (${res.status})`, res.status, true);
       if (res.status >= 400) throw new BtgtHttpError(`BTGT хүсэлт амжилтгүй (${res.status})`, res.status, false);
       const len = Number(res.headers.get("content-length") || 0);
-      if (len > MAX_BODY) throw new BtgtHttpError("BTGT хариу хэт том", res.status);
-      const buf = new Uint8Array(await res.arrayBuffer());
-      if (buf.byteLength > MAX_BODY) throw new BtgtHttpError("BTGT хариу хэт том", res.status);
-      return { status: res.status, url: url.toString(), html: new TextDecoder("utf-8").decode(buf), redirectedTo };
+      if (len > MAX_BODY) {
+        await res.body?.cancel();
+        throw new BtgtBodyTooLarge();
+      }
+      const reader = res.body?.getReader();
+      const decoder = new TextDecoder();
+      let html = "";
+      let bytes = 0;
+      while (reader) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > MAX_BODY) {
+          await reader.cancel();
+          throw new BtgtBodyTooLarge();
+        }
+        html += decoder.decode(value, { stream: true });
+      }
+      return { status: res.status, url: url.toString(), html: html + decoder.decode(), redirectedTo };
     }
     throw new BtgtHttpError("Хэт олон чиглүүлэлт", null);
   }

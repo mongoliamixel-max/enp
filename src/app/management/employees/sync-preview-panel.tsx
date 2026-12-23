@@ -46,13 +46,12 @@ export function SyncPreviewPanel({ action }: { action: (s: SyncPreviewState) => 
   const [state, formAction] = useActionState(action, null);
   const p = state?.preview;
   return (
-    <Card className="mb-4 p-4">
-      <form action={formAction} className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <Card className="mb-2.5 px-3 py-2">
+      <form action={formAction} className="flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <p className="font-semibold">Timely-тэй тулгаж шалгах</p>
-          <p className="text-sm text-muted-foreground">Timely-н ажилтны жагсаалтыг энд байгаа бүртгэлтэй харьцуулна. Юу ч өөрчлөхгүй.</p>
+          <p className="text-[13px] text-muted-foreground">Шинэчлэхийн өмнө Timely-тэй зөрүүг шалгах</p>
         </div>
-        <SubmitButton variant="outline" pendingText="Шалгаж байна…" className="shrink-0">
+        <SubmitButton size="sm" variant="outline" pendingText="Шалгаж байна…" className="shrink-0">
           Шалгах
         </SubmitButton>
       </form>

@@ -33,6 +33,12 @@ export function formatDateTime(d: Date | string | null | undefined): string {
   return `${p.year}.${pad(p.month)}.${pad(p.day)} ${pad(p.hour)}:${pad(p.minute)}`;
 }
 
+/** Stable text for server-rendered progress and subsequent client polls. */
+export function formatSyncTimestamp(iso: string): string {
+  const date = new Date(iso);
+  return Number.isFinite(date.getTime()) ? `${formatDateTime(date)}:${pad(date.getUTCSeconds())}` : "—";
+}
+
 const WEEKDAYS = ["Ням", "Даваа", "Мягмар", "Лхагва", "Пүрэв", "Баасан", "Бямба"];
 
 export function formatToday(now: Date): string {

@@ -1,11 +1,13 @@
 node_modules/
 .next/
+.next-dev/
 out/
 coverage/
 *.tsbuildinfo
 next-env.d.ts
 .env
 .env.local
+timely.local.json
 .env.*.local
 prisma/*.db
 prisma/*.db-journal

@@ -61,7 +61,7 @@ export function AutomationCard({
         {statusBadge}
       </div>
 
-      <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[15px]">
+      {rule.supported && <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[15px]">
         {rule.attendance && (
           <>
             <dt className="text-muted-foreground">Цаг</dt>
@@ -75,12 +75,12 @@ export function AutomationCard({
         <dd>{rule.lastRun ? `${rule.lastRun} · ${rule.lastStatus === "OK" ? "Амжилттай" : rule.lastStatus === "SKIPPED" ? "Алгассан" : "Алдаатай"}` : "Ажиллаагүй"}</dd>
         <dt className="text-muted-foreground">Дараагийн ажиллах</dt>
         <dd>{rule.nextRun ?? "—"}</dd>
-      </dl>
+      </dl>}
       {rule.lastSummary && <p className="mt-2 rounded-[var(--radius-md)] bg-muted px-3 py-2 text-sm">{rule.lastSummary}</p>}
 
       {rule.blockers.length > 0 && (
         <div className="mt-3 rounded-[var(--radius-md)] bg-warning-soft px-4 py-3 text-[15px] text-warning">
-          <p className="font-semibold">{rule.supported ? "Ажиллахгүй байгаа шалтгаан:" : "Timely API-д дутуу боломж:"}</p>
+          <p className="font-semibold">{rule.supported ? "Ажиллахгүй байгаа шалтгаан:" : "Зөвхөн Timely-д үүссэн хүсэлтийг автоматаар илрүүлэх боломжгүй."}</p>
           <ul className="mt-1 list-disc space-y-1 pl-5">
             {rule.blockers.map((b) => (
               <li key={b}>{b}</li>

@@ -4,14 +4,18 @@
 import "./load-env";
 
 async function main() {
-  const { getAccessToken, fetchCompany, fetchEmployees } = await import("../src/server/timely/client");
+  const { timelyEnv } = await import("../src/server/env");
+  const env = timelyEnv();
+  console.log("Түлхүүрийн эх үүсвэр:", env.keySource === "env" ? "TIMELY_API_KEY" : "timely.local.json");
+  if (!env.apiKey) throw new Error("API түлхүүрээ шалгана уу.");
+  const { getAccessToken, fetchCompany, fetchEmployees, fetchRequestTypes, TimelyError } = await import("../src/server/timely/client");
   const step = async <T>(name: string, fn: () => Promise<T>, show: (r: T) => string) => {
     try {
       const r = await fn();
       console.log(`OK   ${name}: ${show(r)}`);
       return r;
     } catch (e) {
-      console.log(`FAIL ${name}: ${e instanceof Error ? e.message : String(e)}`);
+      console.log(`FAIL ${name}: ${e instanceof TimelyError ? `HTTP ${e.httpStatus ?? "—"} · ${e.kind}` : "Хүсэлт амжилтгүй"}`);
       return null;
     }
   };
@@ -20,8 +24,11 @@ async function main() {
     for (const s of ["employee:read", "attendance:read", "notification:send"]) console.log(`     ${tok.scopes.includes(s) ? "✓" : "✗"} ${s}`);
     console.log(`     ${tok.scopes.includes("company:read") ? "✓" : "–"} company:read (заавал биш)`);
   }
-  if (tok?.scopes.includes("company:read")) await step("GET /company", () => fetchCompany(), (c) => `байгууллага: ${c.name ?? "?"}`);
-  await step("GET /employees", () => fetchEmployees(), (r) => `${r.workers.length} идэвхтэй ажилтан, ${r.invalid} буруу бичлэг`);
+  if (!tok) return;
+  if (tok.scopes.includes("company:read")) await step("GET /company", () => fetchCompany(), (c) => `байгууллага: ${c.name ?? "?"}`);
+  await step("GET /request-types", () => fetchRequestTypes(), () => "Ирцийн эрх идэвхтэй");
+  const employees = await step("GET /employees", () => fetchEmployees(), (r) => `${r.workers.length} идэвхтэй ажилтан, ${r.invalid} буруу бичлэг`);
+  if (employees) await compare();
 }
 async function compare() {
   const { previewEmployeeSync } = await import("../src/server/timely/sync-preview");
@@ -35,6 +42,5 @@ async function compare() {
 }
 
 main()
-  .then(compare)
   .catch((e) => console.log(`FAIL ${e instanceof Error ? e.message : String(e)}`))
   .finally(() => process.exit(0));

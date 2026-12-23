@@ -1,10 +1,12 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { adminPage, adminTitle } from "@/server/page-guards";
 import { getSetting } from "@/server/settings";
 import { btgtCan } from "@/server/btgt/permissions";
 import { activeFilterCount, filterOptions, filterQuery, lastSyncInfo, parseFilters, type SalesFilters } from "@/server/btgt/analytics";
 import { CLASSIFICATION_MODES, MODE_LABELS } from "@/server/btgt/classify";
-import { formatDateTime } from "@/lib/format";
+import { LiveOrders } from "./live-orders";
+import { formatDateTime, ubDayKey } from "@/lib/format";
 import { PageHeader } from "@/components/page-header";
 import { Tabs } from "@/components/ui/tabs";
 import { FilterBar, type FilterField } from "@/components/filter-bar";
@@ -17,6 +19,7 @@ export const generateMetadata = adminTitle("Борлуулалтын шинжи�
 
 const TABS = [
   { key: "overview", label: "Ерөнхий тайлан" },
+  { key: "live", label: "GPS захиалга" },
   { key: "products", label: "Бүтээгдэхүүн" },
   { key: "channels", label: "Сувгаар" },
   { key: "reps", label: "Худалдааны төлөөлөгч" },
@@ -63,7 +66,13 @@ async function Filters({ f, tab }: { f: SalesFilters; tab: TabKey }) {
   const hidden: Record<string, string> = { tab };
   if (f.productId) hidden.productId = f.productId;
   if (f.customerId) hidden.customerId = f.customerId;
-  return <FilterBar action={BASE} fields={fields} advanced={advanced} hidden={hidden} active={activeFilterCount(f)} clearHref={`${BASE}?tab=${tab}`} />;
+  return <>
+    <div className="mb-1 flex items-center gap-3 text-sm">
+      {f.from || f.to ? <Link className="font-semibold text-primary underline" href={`${BASE}?${filterQuery({ ...f, from: "", to: "" }, { tab })}`}>Бүх хугацааг харах</Link> : <span className="font-semibold">Бүх хугацаа</span>}
+      <span className="text-muted-foreground">Татагдсан мэдээлэл</span>
+    </div>
+    <FilterBar action={BASE} fields={fields} advanced={advanced} hidden={hidden} active={activeFilterCount(f)} clearHref={`${BASE}?tab=${tab}`} />
+  </>;
 }
 
 export default async function SalesAnalyticsPage({ searchParams }: { searchParams: Promise<SP> }) {
@@ -77,14 +86,15 @@ export default async function SalesAnalyticsPage({ searchParams }: { searchParam
   const q = filterQuery({ ...f, productId: "", customerId: "" });
 
   return (
-    <>
+    <div className="min-w-0">
       <PageHeader
         title="Борлуулалтын шинжилгээ"
-        subtitle={`BTGT GPS-ийн борлуулалтын дата. Сүүлд шинэчилсэн: ${formatDateTime(sync.lastSyncAt)}${sync.active ? " · таталт явагдаж байна" : ""}`}
+        subtitle={tab === "live" ? "GPS.mn · Харилцагчид → Захиалгын жагсаалт" : `BTGT GPS-ийн борлуулалтын дата. Сүүлд шинэчилсэн: ${formatDateTime(sync.lastSyncAt)}${sync.active ? " · таталт явагдаж байна" : ""}`}
       />
       <Tabs label="Борлуулалтын шинжилгээний хэсгүүд" active={tab} items={TABS.map((t) => ({ key: t.key, label: t.label, href: `${BASE}?tab=${t.key}${ANALYTICS.includes(t.key) && q ? `&${q}` : ""}` }))} />
       {ANALYTICS.includes(tab) && <Filters f={f} tab={tab} />}
       {tab === "overview" && <OverviewTab f={f} sp={sp} lastSync={{ lastSyncAt: sync.lastSyncAt, active: Boolean(sync.active) }} />}
+      {tab === "live" && <LiveOrders today={ubDayKey(new Date())} canExport={btgtCan(me, "btgt.export")} />}
       {tab === "products" && <ProductsTab f={f} sp={sp} />}
       {tab === "channels" && <ChannelsTab f={f} />}
       {tab === "reps" && <RepsTab f={f} />}
@@ -92,6 +102,6 @@ export default async function SalesAnalyticsPage({ searchParams }: { searchParam
       {tab === "invoices" && <InvoicesTab f={f} sp={sp} />}
       {tab === "sync" && <SyncTab canSync={btgtCan(me, "btgt.sync")} />}
       {tab === "settings" && (btgtCan(me, "btgt.manage") ? <SettingsTab sp={sp} /> : notFound())}
-    </>
+    </div>
   );
 }

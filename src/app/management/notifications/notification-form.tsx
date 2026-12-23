@@ -71,6 +71,7 @@ export function NotificationForm({
   confirmAbove,
   submitLabel,
   allowSendNow = true,
+  live,
   testMode,
 }: {
   action: (s: ActionState, fd: FormData) => Promise<ActionState>;
@@ -79,6 +80,7 @@ export function NotificationForm({
   confirmAbove: number;
   submitLabel?: string;
   allowSendNow?: boolean;
+  live: boolean;
   testMode: boolean;
 }) {
   const [state, formAction, pending] = useActionState(action, null);
@@ -101,7 +103,7 @@ export function NotificationForm({
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
       <form ref={formRef} action={formAction} className="space-y-5" noValidate>
         <Card className="space-y-4 p-4">
-          <EmployeePicker name="recipients" label="Хүлээн авагч" people={people} defaultSelected={defaults.recipients} onChange={setRecipients} required hint="Зөвхөн Timely-тэй холбогдсон, мэдэгдэл хүлээн авах идэвхтэй ажилтнууд харагдана. Хэнийг ч автоматаар сонгохгүй." />
+          <EmployeePicker name="recipients" label="Хүлээн авагч" placeholder="Утасны дугаар эсвэл нэрээр хайх" people={people} defaultSelected={defaults.recipients} onChange={setRecipients} required hint="Дугаарыг 8 орноор эсвэл +976 угтвартай оруулж ажилтнаа сонгоно. Мэдэгдэл Timely аппад очно." />
           <Field label="Гарчиг" htmlFor="n-title">
             <Input id="n-title" name="title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={TITLE_LIMIT} required />
             <span className="mt-1 flex justify-end">
@@ -167,6 +169,9 @@ export function NotificationForm({
           )}
         </div>
 
+        {!live && <p className="rounded-[var(--radius-md)] bg-warning-soft px-3 py-2 text-sm text-warning">
+          Бодит илгээлт унтраалттай. Одоо илгээвэл зөвхөн түүхэнд бүртгэгдэнэ. <a className="font-semibold underline" href="/management/timely#delivery">Илгээлтийн тохиргоо</a>
+        </p>}
         {testMode && <p className="rounded-[var(--radius-md)] bg-warning-soft px-4 py-3 text-[15px] text-warning">Туршилтын горим идэвхтэй: зөвхөн туршилтын жагсаалтад байгаа ажилтнуудад бодитоор илгээнэ, бусад нь «Алгассан» гэж бүртгэгдэнэ.</p>}
         {state && !state.ok && (
           <p role="alert" className="rounded-[var(--radius-md)] bg-destructive-soft px-4 py-3 text-[15px] text-destructive">
@@ -188,8 +193,13 @@ export function NotificationForm({
               {scheduled ? "Мэдэгдэл товлох уу?" : "Мэдэгдэл илгээх үү?"}
             </h2>
             <p className="mt-2 text-[15px]">
-              <strong>{count}</strong> ажилтанд «{title.trim()}» гарчигтай мэдэгдэл {scheduled ? "товлогдоно" : "Timely-ээр даруй илгээгдэнэ"}. Timely-н өдрийн квотоос хасагдана.
+              <strong>{count}</strong> ажилтанд «{title.trim()}» гарчигтай мэдэгдэл {scheduled ? "товлогдоно." : !live ? "туршилтаар бүртгэгдэнэ. Утсанд очихгүй." : testMode ? "зөвхөн туршилтын жагсаалтад байгаа хүмүүст очно." : "Timely апп руу илгээгдэнэ."}
             </p>
+            <ul className="mt-2 max-h-40 overflow-y-auto text-sm">
+              {people.filter(p => recipients.includes(p.id)).map(p => (
+                <li key={p.id} className="py-1 tabular-nums">{[p.name, p.phone, p.department].filter(Boolean).join(" · ")}</li>
+              ))}
+            </ul>
             {needsTyped && (
               <Field label={`Баталгаажуулахын тулд хүлээн авагчийн тоог (${count}) бичнэ үү`} htmlFor="n-confirm">
                 <Input id="n-confirm" inputMode="numeric" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" />

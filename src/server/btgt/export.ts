@@ -54,7 +54,7 @@ type Col = { header: string; width: number; kind?: "text" | "amount" | "qty" | "
 type Ctx = { wb: ExcelJS.stream.xlsx.WorkbookWriter; f: SalesFilters; filterText: string; completeness: string };
 
 function filterLines(f: SalesFilters, names: Record<string, string>): string {
-  const parts = [`Хугацаа: ${f.from} — ${f.to}`, `Ангилал: ${MODE_LABELS[f.mode]}`];
+  const parts = [`Хугацаа: ${f.from || f.to ? `${f.from || "Эхнээс"} — ${f.to || "Өнөөдөр"}` : "Бүх хугацаа"}`, `Ангилал: ${MODE_LABELS[f.mode]}`];
   const label: Record<string, string> = {
     departmentId: "Хэлтэс",
     channelId: "Суваг",

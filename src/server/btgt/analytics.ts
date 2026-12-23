@@ -41,14 +41,13 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 const text = (v: string | string[] | undefined, max = 120) => one(v).trim().slice(0, max);
 
-/** URL search params -> validated filters (defaults: this month, the configured mode). */
-export function parseFilters(sp: Record<string, string | string[] | undefined>, defaultMode: string = "AUTO", now = new Date()): SalesFilters {
-  const today = ubDayKey(now);
+/** URL search params -> validated filters (defaults: all imported dates, the configured mode). */
+export function parseFilters(sp: Record<string, string | string[] | undefined>, defaultMode: string = "AUTO"): SalesFilters {
   let from = one(sp.from);
   let to = one(sp.to);
-  if (!DAY_RE.test(from)) from = `${today.slice(0, 8)}01`;
-  if (!DAY_RE.test(to)) to = today;
-  if (from > to) [from, to] = [to, from];
+  if (!DAY_RE.test(from)) from = "";
+  if (!DAY_RE.test(to)) to = "";
+  if (from && to && from > to) [from, to] = [to, from];
   const modeRaw = one(sp.mode);
   return {
     from,
@@ -81,7 +80,7 @@ export function filterQuery(f: SalesFilters, extra: Record<string, string | numb
 }
 
 export function activeFilterCount(f: SalesFilters): number {
-  return FILTER_KEYS.filter((k) => !["from", "to", "mode"].includes(k) && f[k]).length;
+  return FILTER_KEYS.filter((k) => k !== "mode" && f[k]).length;
 }
 
 const like = (s: string) => `%${s.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
@@ -109,7 +108,9 @@ function productConds(f: SalesFilters, alias: "p" | "pp"): Prisma.Sql[] {
 /** WHERE for order-level queries; product filters become EXISTS on the lines. */
 function orderWhere(c: Ctx, items = false): Prisma.Sql {
   const f = c.f;
-  const conds: Prisma.Sql[] = [Prisma.sql`o.orderDate >= ${f.from}`, Prisma.sql`o.orderDate <= ${f.to}`];
+  const conds: Prisma.Sql[] = [];
+  if (f.from) conds.push(Prisma.sql`o.orderDate >= ${f.from}`);
+  if (f.to) conds.push(Prisma.sql`o.orderDate <= ${f.to}`);
   if (f.channelId) conds.push(Prisma.sql`${c.ch} = ${f.channelId}`);
   if (f.departmentId) conds.push(Prisma.sql`o.repDepartmentId = ${f.departmentId}`);
   if (f.repId) conds.push(Prisma.sql`o.orderTakerId = ${f.repId}`);
@@ -126,7 +127,7 @@ function orderWhere(c: Ctx, items = false): Prisma.Sql {
     if (items) conds.push(...pc);
     else conds.push(Prisma.sql`EXISTS (SELECT 1 FROM btgt_order_items ii JOIN btgt_products pp ON pp.id = ii.productId WHERE ii.orderId = o.id AND ${Prisma.join(pc, " AND ")})`);
   }
-  return Prisma.sql`WHERE ${Prisma.join(conds, " AND ")}`;
+  return conds.length ? Prisma.sql`WHERE ${Prisma.join(conds, " AND ")}` : Prisma.sql`WHERE 1=1`;
 }
 
 export const PAGE_SIZE = 50;
@@ -168,8 +169,8 @@ export async function salesTrend(f: SalesFilters, unit: "day" | "month") {
   const key = unit === "day" ? Prisma.sql`o.orderDate` : Prisma.sql`LEFT(o.orderDate, 7)`;
   const rows = await prisma.$queryRaw<Record<string, unknown>[]>`
     SELECT ${key} AS k, COUNT(*) AS invoices, SUM(o.orderAmount) AS orderAmount, SUM(o.deliveredAmount) AS deliveredAmount
-    ${FROM_ORDERS} ${orderWhere(c)} GROUP BY k ORDER BY k LIMIT 400`;
-  return rows.map((r) => ({ key: String(r.k), invoices: num(r.invoices), orderAmount: num(r.orderAmount), deliveredAmount: num(r.deliveredAmount) }));
+    ${FROM_ORDERS} ${orderWhere(c)} GROUP BY k ORDER BY k`;
+  return rows.map((r) => ({ key: String(r.k).startsWith("0000-") ? "Огноогүй" : String(r.k), invoices: num(r.invoices), orderAmount: num(r.orderAmount), deliveredAmount: num(r.deliveredAmount) }));
 }
 
 export async function channelList() {
@@ -274,7 +275,7 @@ export async function productDrill(f: SalesFilters, productId: string) {
     byChannel,
     byRep: byRep.map((r) => ({ id: r.id ? String(r.id) : null, name: r.name ? String(r.name) : "Тодорхойгүй", qty: num(r.qty), amount: num(r.amount), customers: num(r.customers) })),
     byCustomer: byCustomer.map((r) => ({ id: r.id ? String(r.id) : null, name: r.name ? String(r.name) : "Тодорхойгүй", code: r.code ? String(r.code) : "", address: r.address ? String(r.address) : "", qty: num(r.qty), amount: num(r.amount), invoices: num(r.invoices), lastDate: String(r.lastDate ?? "") })),
-    invoices: invoices.map((r) => ({ id: String(r.id), invoiceNumber: r.invoiceNumber ? String(r.invoiceNumber) : "—", orderDate: String(r.orderDate), customer: r.customer ? String(r.customer) : "—", qty: num(r.qty), unitPrice: num(r.unitPrice), amount: num(r.amount) })),
+    invoices: invoices.map((r) => ({ id: String(r.id), invoiceNumber: r.invoiceNumber ? String(r.invoiceNumber) : "—", orderDate: r.orderDate === "0000-00-00" ? "Огноогүй" : String(r.orderDate), customer: r.customer ? String(r.customer) : "—", qty: num(r.qty), unitPrice: num(r.unitPrice), amount: num(r.amount) })),
   };
 }
 
@@ -395,7 +396,7 @@ export async function invoiceList(f: SalesFilters, page = 1, pageSize = PAGE_SIZ
     rows: rows.map((r) => ({
       id: String(r.id),
       invoiceNumber: r.invoiceNumber ? String(r.invoiceNumber) : "—",
-      orderDate: String(r.orderDate),
+      orderDate: r.orderDate === "0000-00-00" ? "Огноогүй" : String(r.orderDate),
       paymentMethod: r.paymentMethod ? String(r.paymentMethod) : "",
       status: r.status ? String(r.status) : "",
       orderAmount: r.orderAmount == null ? null : num(r.orderAmount),

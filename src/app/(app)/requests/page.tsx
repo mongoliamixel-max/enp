@@ -23,23 +23,23 @@ function RequestBody({ r, showRequester }: { r: RequestView; showRequester: bool
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           {showRequester && <p className="font-semibold">{shortName(r.requester)}</p>}
-          <p className={showRequester ? "text-[15px] text-muted-foreground" : "font-semibold"}>{isRequestType(r.type) ? REQUEST_TYPE_LABELS[r.type] : r.type}</p>
+          <p className={showRequester ? "text-[13px] text-muted-foreground" : "font-semibold"}>{isRequestType(r.type) ? REQUEST_TYPE_LABELS[r.type] : r.type}</p>
         </div>
         <RequestStatusBadge status={r.status} />
       </div>
       {r.task && (
-        <Link href={`/tasks/${r.task.id}`} className="mt-2 block text-[15px] font-semibold text-primary underline-offset-2 hover:underline">
+        <Link href={`/tasks/${r.task.id}`} className="mt-2 block text-[13px] font-semibold text-primary underline-offset-2 hover:underline">
           {r.task.title}
         </Link>
       )}
       <p className="mt-2 whitespace-pre-wrap text-base">{r.body}</p>
       {r.requestedDueAt && (
-        <p className="mt-2 text-[15px]">
+        <p className="mt-2 text-[13px]">
           Шинэ хугацаа: <b>{formatDue(r.requestedDueAt)}</b>
           {r.assignee?.dueAt && <span className="text-muted-foreground"> (одоо: {formatDue(r.assignee.dueAt)})</span>}
         </p>
       )}
-      {r.decisionNote && <p className="mt-2 rounded-[var(--radius-md)] bg-muted px-3 py-2 text-[15px]">Хариу: {r.decisionNote}</p>}
+      {r.decisionNote && <p className="mt-2 rounded-[var(--radius-md)] bg-muted px-3 py-2 text-[13px]">Хариу: {r.decisionNote}</p>}
       <p className="mt-2 text-sm text-muted-foreground">{formatDateTime(r.createdAt)}</p>
     </>
   );
@@ -71,9 +71,9 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
         {header}
         {tabs}
         {list.length ? (
-          <div className="space-y-3">
+          <div className="space-y-2">
             {list.map((r) => (
-              <Card key={r.id} className="p-4">
+              <Card key={r.id} className="p-3">
                 <RequestBody r={r} showRequester />
                 {r.status === "PENDING" && (
                   <div className="mt-4 grid grid-cols-2 gap-2">
@@ -82,7 +82,7 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
                       <SubmitButton className="w-full">Зөвшөөрөх</SubmitButton>
                     </ActionForm>
                     <Sheet trigger="Татгалзах" triggerClassName="w-full" title="Хүсэлтийг татгалзах уу?" description="Шалтгааныг товч бичвэл ажилтанд ойлгомжтой.">
-                      <ActionForm action={decideRequestAction.bind(null, r.id)} className="space-y-3">
+                      <ActionForm action={decideRequestAction.bind(null, r.id)} className="space-y-2">
                         <input type="hidden" name="decision" value="REJECT" />
                         <Label htmlFor={`rej-${r.id}`}>Шалтгаан (заавал биш)</Label>
                         <Textarea id={`rej-${r.id}`} name="note" maxLength={NOTE_MAX} />
@@ -109,9 +109,9 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
       {header}
       {tabs}
       {mine.length ? (
-        <div className="space-y-3">
+        <div className="space-y-2">
           {mine.map((r) => (
-            <Card key={r.id} className="p-4">
+            <Card key={r.id} className="p-3">
               <RequestBody r={r} showRequester={false} />
               <p className="mt-1 text-sm text-muted-foreground">Хүлээн авагч: {shortName(r.recipient)}</p>
               {r.status === "PENDING" && (

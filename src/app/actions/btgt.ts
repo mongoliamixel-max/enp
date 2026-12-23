@@ -4,6 +4,7 @@
 // Mongolian message (never a raw upstream response, cookie or password).
 import { unstable_rethrow } from "next/navigation";
 import type { ActionState } from "@/lib/action-state";
+import { rateLimit } from "@/server/rate-limit";
 import { prisma } from "@/server/db";
 import { audit, isUniqueViolation } from "@/server/audit";
 import { AccessError } from "@/server/access";
@@ -18,14 +19,14 @@ import { BtgtClient, BtgtConfigError, BtgtLoginError, clearSession } from "@/ser
 import { BtgtHttpError, BtgtSessionExpiredError } from "@/server/btgt/http";
 import { BtgtParseError, parseShipmentList } from "@/server/btgt/parse";
 import { BtgtUrlError } from "@/server/btgt/urls";
-import { cancelSyncJob, createSyncJob, jobProgress, retryFailedTasks, runSyncBatch, SyncError, type JobProgress } from "@/server/btgt/sync";
+import { cancelSyncJob, createSyncJob, jobProgress, retryFailedTasks, SyncError, type JobProgress } from "@/server/btgt/sync";
 import { isClassificationMode, reclassifyOrders } from "@/server/btgt/classify";
 
 const P = ["/management/sales-analytics"];
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function friendly(e: unknown): string {
-  if (e instanceof BtgtLoginError) return e.detectedFields.length ? `${e.message} Формд олдсон талбарууд: ${e.detectedFields.join(", ")}` : e.message;
+  if (e instanceof BtgtLoginError) return e.message;
   if (e instanceof BtgtConfigError || e instanceof BtgtSessionExpiredError || e instanceof BtgtHttpError || e instanceof BtgtUrlError || e instanceof BtgtParseError) return e.message;
   return "BTGT-тэй холбогдоход алдаа гарлаа.";
 }
@@ -52,7 +53,6 @@ async function connect(actorId: string, kind: "TEST" | "CONNECT" | "RECONNECT"):
     await prisma.btgtConnection.upsert({ where: { id: "default" }, create: { id: "default", lastCheckAt: new Date(), lastError: msg.slice(0, 500) }, update: { lastCheckAt: new Date(), lastError: msg.slice(0, 500), ...(kind !== "TEST" ? { status: "ERROR", sessionData: null } : {}) } });
     await logIntegration({ integration: "BTGT", operation: kind.toLowerCase(), level: "ERROR", message: msg, durationMs: Date.now() - started, httpStatus: e instanceof BtgtHttpError ? e.status : null });
     await audit(actorId, `BTGT_${kind}`, "INTEGRATION", "BTGT", { ok: false });
-    if (!(e instanceof Error) || e.constructor === Error) console.error("[btgt-connect]", e instanceof Error ? e.message : e);
     throw new DomainError(msg);
   }
 }
@@ -73,7 +73,6 @@ export async function btgtDisconnectAction(_: ActionState): Promise<ActionState>
   return run(async () => {
     const a = await requireBtgt("btgt.manage");
     await clearSession("DISCONNECTED");
-    await setSetting("btgt.autoEnabled", "false", a.id);
     await audit(a.id, "BTGT_DISCONNECT", "INTEGRATION", "BTGT");
     return "BTGT холболтыг салгалаа. Автомат таталт унтарсан.";
   }, P);
@@ -89,7 +88,6 @@ export async function btgtSaveSettingsAction(_: ActionState, fd: FormData): Prom
     };
     const mode = str(fd, "classificationMode");
     if (!isClassificationMode(mode)) throw new DomainError("Ангиллын горим буруу.");
-    if (auto && !btgtEnv().syncEnabled) throw new DomainError("Серверт BTGT_SYNC_ENABLED=true биш тул автомат таталт асаах боломжгүй.");
     await setSetting("btgt.autoEnabled", auto ? "true" : "false", a.id);
     await setSetting("btgt.intervalMinutes", clamp(str(fd, "intervalMinutes"), 15, 1440, 60), a.id);
     await setSetting("btgt.overlapDays", clamp(str(fd, "overlapDays"), 0, 7, 2), a.id);
@@ -107,22 +105,11 @@ export async function btgtStartSyncAction(_: ActionState, fd: FormData): Promise
     try {
       const job = await createSyncJob({ from: str(fd, "from"), to: str(fd, "to"), mode: "MANUAL", actorId: a.id });
       await audit(a.id, "BTGT_SYNC_CREATE", "BTGT_SYNC", job.id, { from: job.dateFrom, to: job.dateTo });
-      return btgtEnv().syncEnabled ? "Таталтын ажил үүслээ. Cron (эсвэл «Нэг багц ажиллуулах») үргэлжлүүлэн татна." : "Ажил үүслээ, гэхдээ серверт BTGT_SYNC_ENABLED=false тул татахгүй.";
+      return "Таталтыг дараалалд орууллаа. Сервер автоматаар үргэлжлүүлнэ.";
     } catch (e) {
       if (e instanceof SyncError) throw new DomainError(e.message);
       throw e;
     }
-  }, P);
-}
-
-export async function btgtRunBatchAction(_: ActionState): Promise<ActionState> {
-  return run(async () => {
-    const a = await requireBtgt("btgt.sync");
-    const r = await runSyncBatch();
-    await audit(a.id, "BTGT_SYNC_BATCH", "BTGT_SYNC", r.jobId ?? null, { status: r.status, processed: r.processed, requests: r.requests });
-    if (r.status === "DISABLED") throw new DomainError("Серверт BTGT_SYNC_ENABLED=false байна.");
-    if (r.status === "STOPPED" && r.jobStatus === "RUNNING") throw new DomainError(r.message);
-    return r.message;
   }, P);
 }
 
@@ -369,4 +356,12 @@ export async function btgtSetBrandAction(_: ActionState, fd: FormData): Promise<
     await audit(a.id, "BTGT_PRODUCT_BRAND", "BTGT_PRODUCT", id, { brand });
     return "Брэндийг хадгаллаа.";
   }, P);
+}
+
+export async function authorizeLiveExport(from: string, to: string, count: number) {
+  const actor = await requireBtgt("btgt.export");
+  if (!DAY_RE.test(from) || !DAY_RE.test(to) || !Number.isSafeInteger(count) || count < 1) return false;
+  if (!rateLimit("btgt-export:" + actor.id, 10, 60000)) return false;
+  await audit(actor.id, "BTGT_EXPORT", "REPORT", "live-orders", { from, to, count });
+  return true;
 }

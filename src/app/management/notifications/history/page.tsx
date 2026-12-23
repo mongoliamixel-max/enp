@@ -191,8 +191,6 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
                   <TH>Товлосон цаг</TH>
                   <TH>Илгээсэн цаг</TH>
                   <TH>API төлөв</TH>
-                  <TH>Шалтгаан</TH>
-                  <TH>Дүрэм</TH>
                   <TH>Үүсгэсэн</TH>
                   <TH>
                     <span className="sr-only">Үйлдэл</span>
@@ -207,16 +205,15 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
                         {r.title}
                       </a>
                     </TD>
-                    <TD>{r.type}</TD>
+                    <TD>{r.type}{r.rule !== "—" && r.rule !== r.type && <span className="block text-xs text-muted-foreground">{r.rule}</span>}</TD>
                     <TD>{r.recipients}</TD>
                     <TD className="whitespace-nowrap">{r.scheduledFor ? formatDateTime(r.scheduledFor) : "—"}</TD>
                     <TD className="whitespace-nowrap">{r.submittedAt ? formatDateTime(r.submittedAt) : "—"}</TD>
                     <TD>
                       <Badge variant={r.status.variant}>{r.status.label}</Badge>
                       {r.partial && <span className="mt-1 block text-xs text-muted-foreground">Хэсэгчлэн</span>}
+                      {r.reason && <span className="block max-w-[220px] text-xs" title={r.reason}>{truncate(r.reason, 100)}</span>}
                     </TD>
-                    <TD className="max-w-[220px] text-sm">{r.reason ? truncate(r.reason, 100) : "—"}</TD>
-                    <TD className="text-sm">{r.rule}</TD>
                     <TD className="text-sm">{r.creator}</TD>
                     <TD>
                       {r.retryable && (
@@ -232,9 +229,9 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
               </TBody>
             </Table>
           </div>
-          <div className="space-y-3 lg:hidden">
+          <div className="space-y-2 lg:hidden">
             {rows.map((r) => (
-              <Card key={r.id} className="p-4">
+              <Card key={r.id} className="p-3">
                 <div className="flex items-start justify-between gap-3">
                   <a href={`/management/notifications/history?batch=${encodeURIComponent(r.id)}`} className="min-w-0 font-semibold">
                     {r.title}
@@ -245,7 +242,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
                   {r.type} · {r.recipients} хүлээн авагч · {formatDateTime(r.submittedAt ?? r.scheduledFor)}
                 </p>
                 <p className="text-sm text-muted-foreground">
-                  {r.rule !== "—" ? `${r.rule} · ` : ""}
+                  {r.rule !== "—" && r.rule !== r.type ? `${r.rule} · ` : ""}
                   {r.creator}
                 </p>
                 {r.reason && <p className="mt-1 text-sm text-destructive">{truncate(r.reason, 140)}</p>}
@@ -300,7 +297,7 @@ async function BatchDetail({ batchId }: { batchId: string }) {
   return (
     <>
       <PageHeader title={first.title} back="/management/notifications/history" subtitle={`${EVENT_TYPE_LABELS[first.eventType] ?? first.eventType} · ${items.length} хүлээн авагч · ${formatDateTime(first.createdAt)}`} />
-      <Card className="mb-4 whitespace-pre-line break-words p-4 text-[15px]">{first.body}</Card>
+      <Card className="mb-4 whitespace-pre-line break-words p-3 text-[13px]">{first.body}</Card>
       {failed > 0 && (
         <ActionForm action={retryBatchAction.bind(null, batchId)} className="mb-4">
           <SubmitButton variant="outline">Амжилтгүй {failed}-г дахин илгээх</SubmitButton>

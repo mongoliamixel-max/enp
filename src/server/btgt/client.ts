@@ -1,17 +1,15 @@
 // BTGT session + read-only page access.
 //
-// Authentication adapter: the login URL and the form field names are NOT
-// verified yet, so they come from configuration (BTGT_LOGIN_URL,
-// BTGT_USERNAME_FIELD, BTGT_PASSWORD_FIELD) — nothing is guessed. The login
-// page is fetched first so hidden fields (CSRF tokens etc.) are sent back.
 // CAPTCHA / MFA are never bypassed: the login stops with a clear message.
 // The cookie jar is persisted only encrypted (BtgtConnection.sessionData).
+import { CUSTOMER_ORDERS_PATH } from "./urls";
+import { customerOrderForm, parseCustomerOrders } from "./customer-orders";
 import { CookieJar } from "tough-cookie";
 import { prisma } from "@/server/db";
 import { btgtEnv, missingConfig, type BtgtEnv } from "@/server/btgt/config";
 import { decryptText, encryptText } from "@/server/btgt/crypto";
 import { BtgtHttp, BtgtSessionExpiredError, type FetchImpl } from "@/server/btgt/http";
-import { looksLikeLoginPage, parseLoginForm } from "@/server/btgt/parse";
+import { loginChallenge, looksLikeLoginPage, parseLoginForm, parseShipmentList } from "@/server/btgt/parse";
 
 export const SHIPMENT_LIST_PATH = "/index.php/home/index/ClosedOrderList";
 
@@ -42,7 +40,7 @@ export interface BtgtSource {
 export class BtgtClient implements BtgtSource {
   http: BtgtHttp;
   private loggedIn = false;
-  private relogins = 0;
+
 
   constructor(
     private env: BtgtEnv = btgtEnv(),
@@ -62,23 +60,61 @@ export class BtgtClient implements BtgtSource {
   async login(): Promise<void> {
     const missing = missingConfig(this.env);
     if (missing.length) throw new BtgtConfigError(`BTGT тохиргоо дутуу: ${missing.join(", ")}`);
+    this.loggedIn = false;
     this.http.jar = new CookieJar();
-    const page = await this.http.request(this.env.loginUrl, { purpose: "login" });
+    const env = this.env;
+    const manualAjax = env.loginMode === "ajax-json";
+    const page = await this.http.request((!manualAjax && env.loginUrl) || env.loginPageUrl, { purpose: "login" });
+    this.rejectChallenge(page.html);
     const form = parseLoginForm(page.html);
-    if (!form) throw new BtgtLoginError("Нэвтрэх хуудсанд нууц үгийн талбартай форм олдсонгүй. BTGT_LOGIN_URL-ийг шалгана уу.");
-    if (form.hasCaptcha) throw new BtgtLoginError("BTGT нэвтрэхэд CAPTCHA шаардаж байна. Автоматаар нэвтрэхгүй (тойрч гарахгүй).", form.inputNames);
-    const names = form.inputNames.map((n) => n.replace(/ \(.*\)$/, ""));
-    if (!names.includes(this.env.usernameField) || !names.includes(this.env.passwordField)) {
-      throw new BtgtLoginError("Нэвтрэх формын талбарын нэр таарахгүй байна. BTGT_USERNAME_FIELD / BTGT_PASSWORD_FIELD-ийг шалгана уу.", form.inputNames);
+    const ajax = manualAjax || form?.ajax;
+    if (!form && !env.loginUrl) throw new BtgtLoginError("Нэвтрэх форм олдсонгүй. BTGT_LOGIN_URL тохируулна уу.");
+    if (form && !ajax && form.method !== "post") throw new BtgtLoginError("Нууц үгийг зөвхөн POST хүсэлтээр илгээнэ.");
+    const user = env.usernameOverride ? env.usernameField : form?.username || env.usernameField;
+    const pass = env.passwordOverride ? env.passwordField : form?.password || env.passwordField;
+    const unknownUser = env.usernameOverride && form?.username && !form.usernameNames.includes(user);
+    const wrongPassword = env.passwordOverride && form?.password && form.password !== pass;
+    if (user === pass || (!ajax && (unknownUser || wrongPassword))) {
+      throw new BtgtLoginError("Нэвтрэх формын талбарын нэр таарахгүй байна.", form?.inputNames);
     }
-    const fields: Record<string, string> = { ...form.fields, [this.env.usernameField]: this.env.username, [this.env.passwordField]: this.env.password };
-    const res = await this.http.request(form.action || page.url, { method: form.method === "get" ? "GET" : "POST", form: fields, purpose: "login", referer: page.url });
-    if (looksLikeLoginPage(res.html)) throw new BtgtLoginError("BTGT нэвтрэлт амжилтгүй: нэвтрэх нэр эсвэл нууц үг буруу, эсвэл хандалт хаагдсан.");
-    if (/(нэг удаагийн код|баталгаажуулах код|otp|two[- ]factor|2fa)/i.test(res.html) && /<form/i.test(res.html)) {
-      throw new BtgtLoginError("BTGT нэмэлт баталгаажуулалт (MFA) шаардаж байна. Автоматаар нэвтрэхгүй.");
+    const action = (manualAjax && env.loginUrl) || form?.action?.trim() || page.url;
+    let endpoint: URL;
+    try {
+      endpoint = new URL(action, page.url);
+    } catch {
+      throw new BtgtLoginError("Нэвтрэх хаяг буруу байна.");
     }
+    const res = await this.http.request(endpoint.href, {
+      method: "POST", purpose: "login", ajax: Boolean(ajax), referer: page.url, csrfHeader: form?.csrfHeader,
+      form: { ...form?.fields, [user]: env.username, [pass]: env.password },
+    });
+    this.rejectChallenge(res.html);
+    if (ajax || res.html.trim().startsWith("{")) {
+      let data;
+      try {
+        data = JSON.parse(res.html);
+      } catch {
+        throw new BtgtLoginError("BTGT нэвтрэх хариу JSON биш байна.");
+      }
+      if (![1, true, "1"].includes(data?.success)) throw new BtgtLoginError("BTGT нэвтрэлт амжилтгүй.");
+      if (typeof data.url === "string" && /^[A-Za-z0-9_/-]{1,200}$/.test(data.url)) {
+        const landing = await this.http.request("/index.php/" + data.url.replace(/^\/+/, ""), { purpose: "login" });
+        this.rejectChallenge(landing.html);
+      }
+    } else if (looksLikeLoginPage(res.html)) {
+      throw new BtgtLoginError("BTGT нэвтрэлт амжилтгүй.");
+    }
+    const verified = await this.http.request(SHIPMENT_LIST_PATH);
+    this.rejectChallenge(verified.html);
+    if (looksLikeLoginPage(verified.html)) throw new BtgtLoginError("BTGT нэвтрэлт баталгаажаагүй.");
+    parseShipmentList(verified.html, env);
+    if (this.persist) await saveSession(this.http.jar, env);
     this.loggedIn = true;
-    if (this.persist) await saveSession(this.http.jar, this.env);
+  }
+
+  private rejectChallenge(html: string) {
+    const challenge = loginChallenge(html);
+    if (challenge) throw new BtgtLoginError(`BTGT ${challenge} шаардаж байна. Автоматаар нэвтрэхгүй.`);
   }
 
   /** Make sure there is a session: restore the encrypted one, otherwise log in. */
@@ -95,14 +131,13 @@ export class BtgtClient implements BtgtSource {
     await this.login();
   }
 
-  /** Run one request; on an expired session log in again ONCE per client and retry. */
-  private async withSession(fn: () => Promise<string>): Promise<string> {
+  /** Run one request; on an expired session log in again ONCE per request and retry. */
+  private async withSession<T>(fn: () => Promise<T>): Promise<T> {
     await this.ensureSession();
     try {
       return await fn();
     } catch (e) {
-      if (!(e instanceof BtgtSessionExpiredError) || this.relogins >= 1) throw e;
-      this.relogins++;
+      if (!(e instanceof BtgtSessionExpiredError)) throw e;
       this.loggedIn = false;
       await this.login();
       return fn();
@@ -110,8 +145,24 @@ export class BtgtClient implements BtgtSource {
   }
 
   private checked(html: string): string {
+    this.rejectChallenge(html);
     if (looksLikeLoginPage(html)) throw new BtgtSessionExpiredError();
     return html;
+  }
+
+  customerOrders(from: string, to: string) {
+    return this.withSession(async () => {
+      const page = this.checked((await this.http.request(CUSTOMER_ORDERS_PATH)).html);
+      const search = customerOrderForm(page);
+      if (from === search.searchdate && to === search.searchdate2) return parseCustomerOrders(page);
+      const result = await this.http.request(CUSTOMER_ORDERS_PATH, {
+        method: "POST", form: { ...search, searchdate: from, searchdate2: to },
+      });
+      const html = this.checked(result.html);
+      const applied = customerOrderForm(html);
+      if (applied.searchdate !== from || applied.searchdate2 !== to) throw new BtgtLoginError("GPS.mn сонгосон хугацааг баталгаажуулсангүй.");
+      return parseCustomerOrders(html);
+    });
   }
 
   shipmentList(from: string, to: string): Promise<string> {

@@ -115,7 +115,7 @@ export function clearTimelyTokenCache() {
   tokenCache = null;
 }
 
-const keyFingerprint = (k: string) => crypto.createHash("sha256").update(k).digest("hex");
+export const keyFingerprint = (k: string) => crypto.createHash("sha256").update(k).digest("hex");
 
 type HttpOut = { status: number | null; json: z.infer<typeof Envelope> | null; raw: unknown; headers: Headers | null; networkError?: string };
 
@@ -143,7 +143,7 @@ async function http(path: string, init: RequestInit, operation: string): Promise
     integration: "TIMELY",
     operation,
     level: ok ? "INFO" : res.status === 429 ? "WARN" : "ERROR",
-    message: ok ? "Амжилттай" : `HTTP ${res.status}${json?.message ? `: ${json.message}` : ""}`,
+    message: ok ? "Амжилттай" : `HTTP ${res.status}`,
     httpStatus: res.status,
     durationMs: Date.now() - started,
   });
@@ -356,6 +356,43 @@ export async function fetchEmployeeAttendance(workerId: number, dateFrom: string
   if (!res.success) throw new TimelyError("Timely-н хариу баримт бичигтэй тохирохгүй байна (attendance).", 200, "invalid_response");
   if (res.data.workerId !== workerId) throw new TimelyError("Timely өөр ажилтны ирц буцаалаа.", 200, "invalid_response");
   return { workerId, ...parseAttendanceDays(res.data.attendance) };
+}
+
+// Timely EmployeeAttendanceSummary. Zod strips register and other unneeded identifiers.
+const AttendanceSummarySchema = z.object({
+  workerId: z.number().int().positive(),
+  workerName: z.string().nullish(),
+  division: z.string().nullish(),
+  position: z.string().nullish(),
+  supposedWorkDays: z.number(),
+  supposedWorkHours: z.number(),
+  workedDays: z.number(),
+  workedHours: z.number(),
+  supposedWorkDaysOfMonth: z.number(),
+});
+
+export async function fetchAttendanceSummary(
+  identity: { workerId: number } | { phone: string }, dateFrom: string, dateTo: string,
+) {
+  const validDate = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day) &&
+    Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0, 10) === day;
+  if (!validDate(dateFrom) || !validDate(dateTo) || dateFrom > dateTo) {
+    throw new TimelyError("Эхлэх болон дуусах огноогоо шалгана уу.", null, "validation");
+  }
+  const query = new URLSearchParams({ dateFrom, dateTo });
+  if ("workerId" in identity) {
+    if (!Number.isSafeInteger(identity.workerId) || identity.workerId < 1) throw new TimelyError("Timely ажилтны дугаар буруу байна.", null, "validation");
+    query.set("workerId", String(identity.workerId));
+  } else {
+    const phone = identity.phone.replace(/[\s()-]/g, "").replace(/^\+?976(?=\d{8}$)/, "");
+    if (!/^\d{8}$/.test(phone)) throw new TimelyError("Утасны 8 оронтой дугаар оруулна уу.", null, "validation");
+    query.set("phone", phone);
+  }
+  const summary = AttendanceSummarySchema.safeParse(await getWithToken(`/employees/attendance-summary?${query}`, "employees/attendance-summary"));
+  if (!summary.success || ("workerId" in identity && summary.data.workerId !== identity.workerId)) {
+    throw new TimelyError("Timely ирцийн товчооны хариу тохирохгүй байна.", 200, "invalid_response");
+  }
+  return summary.data;
 }
 
 const RequestTypeSchema = z.object({

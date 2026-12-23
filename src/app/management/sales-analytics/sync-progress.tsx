@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { JobProgress } from "@/server/btgt/sync";
+import { formatSyncTimestamp } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 
 const STATUS: Record<string, { label: string; variant: "default" | "primary" | "success" | "warning" | "destructive" | "outline" }> = {
@@ -32,8 +33,8 @@ export function JobStatusBadge({ status }: { status: string }) {
 function Stat({ label, value }: { label: string; value: string | number }) {
   return (
     <div>
-      <p className="text-[13px] text-muted-foreground">{label}</p>
-      <p className="text-lg font-bold tabular-nums">{value}</p>
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="text-base font-semibold tabular-nums">{value}</p>
     </div>
   );
 }
@@ -68,16 +69,16 @@ export function SyncProgress({ initial, poll }: { initial: JobProgress; poll: (i
     <div aria-live="polite">
       <div className="flex flex-wrap items-center gap-2">
         <JobStatusBadge status={p.status} />
-        <span className="text-[15px] font-semibold">{STAGES[p.stage] ?? p.stage}</span>
+        <span className="text-sm font-semibold">{STAGES[p.stage] ?? p.stage}</span>
         <span className="text-sm text-muted-foreground">
           {p.dateFrom} — {p.dateTo} · {p.mode === "AUTO" ? "автомат" : "гараар"}
         </span>
       </div>
-      <div className="mt-3 h-3 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={p.percent} aria-valuemin={0} aria-valuemax={100} aria-label="Таталтын явц">
-        <div className="h-3 rounded-full bg-primary transition-[width]" style={{ width: `${p.percent}%` }} />
+      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={p.percent} aria-valuemin={0} aria-valuemax={100} aria-label="Таталтын явц">
+        <div className="h-1.5 rounded-full bg-primary transition-[width]" style={{ width: `${p.percent}%` }} />
       </div>
-      <p className="mt-1 text-right text-sm tabular-nums text-muted-foreground">{p.percent}%</p>
-      <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <p className="mt-0.5 text-right text-xs tabular-nums text-muted-foreground">{p.percent}%</p>
+      <div className="mt-1 grid grid-cols-3 gap-2 md:grid-cols-6">
         <Stat label="Нийт ачилт" value={p.shipmentsTotal} />
         <Stat label="Татсан ачилт" value={p.shipmentsDone} />
         <Stat label="Олдсон падаан" value={p.ordersFound} />
@@ -86,7 +87,7 @@ export function SyncProgress({ initial, poll }: { initial: JobProgress; poll: (i
         <Stat label="Үлдсэн ажил" value={p.remaining} />
       </div>
       {p.lastError && <p className="mt-2 rounded-[var(--radius-md)] bg-destructive-soft px-3 py-2 text-sm text-destructive">{p.lastError}</p>}
-      <p className="mt-2 text-sm text-muted-foreground">Сүүлд шинэчилсэн: {new Date(p.updatedAt).toLocaleString("mn-MN", { timeZone: "Asia/Ulaanbaatar" })}</p>
+      <p className="mt-1 text-xs text-muted-foreground">Сүүлд шинэчилсэн: <time dateTime={p.updatedAt}>{formatSyncTimestamp(p.updatedAt)}</time></p>
     </div>
   );
 }

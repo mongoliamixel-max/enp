@@ -20,8 +20,8 @@ const csp = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
-  // Optional separate build folder (e.g. a verification build while `npm run dev` uses .next).
-  distDir: process.env.NEXT_DIST_DIR || ".next",
+  // A production build must not replace a running dev server's action manifests.
+  distDir: process.env.NEXT_DIST_DIR || (isDev ? ".next-dev" : ".next"),
   // The management area moved from /admin to /management (the route name is
   // not a security measure: every page and action checks the role on the server).
   async redirects() {

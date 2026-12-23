@@ -14,7 +14,7 @@ export function CodePanel({ action, label, appUrl }: { action: (s: CodeState) =>
           <p className="text-sm font-semibold text-primary">{state.message}</p>
           <p className="my-2 select-all font-mono text-3xl font-bold tracking-[0.15em]">{state.code}</p>
           <p className="text-sm text-muted-foreground">
-            Нэг удаа, 72 цагийн дотор хүчинтэй. Ажилтанд биечлэн эсвэл найдвартай сувгаар өгнө. Ажилтан <b>{appUrl}/activate</b> хаягаар орж идэвхжүүлнэ.
+            Нэг удаа, 72 цагийн дотор хүчинтэй. Ажилтанд биечлэн эсвэл найдвартай сувгаар өгнө. Timely ажилтан утасны дугаар, түр нууц үгээрээ нэвтэрч шинэ нууц үг сонгоно. Эсвэл <b>{appUrl}/activate</b> хаягаар орж идэвхжүүлнэ.
           </p>
           <p className="mt-2 text-sm text-muted-foreground">Энэ код дахин харагдахгүй.</p>
         </div>

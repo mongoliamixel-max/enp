@@ -21,12 +21,19 @@ export function btgtEnv() {
     allowedHosts: [...new Set([...DEFAULT_ALLOWED_HOSTS, ...extra])],
     username: (process.env.BTGT_USERNAME || "").trim(),
     password: process.env.BTGT_PASSWORD || "",
-    /** Login form URL (path on the BTGT host or full https URL). Not verified yet: must be configured. */
     loginUrl: (process.env.BTGT_LOGIN_URL || "").trim(),
-    usernameField: (process.env.BTGT_USERNAME_FIELD || "").trim(),
-    passwordField: (process.env.BTGT_PASSWORD_FIELD || "").trim(),
-    /** Master switch for synchronisation (manual and automatic). */
-    syncEnabled: process.env.BTGT_SYNC_ENABLED === "true",
+    /**
+     * "form": fetch the login page and post its <form> (hidden/CSRF fields included).
+     * "ajax-json": post the fields to BTGT_LOGIN_URL and read a JSON answer
+     * ({success: 1, url} / {error}) — the mechanism app.gps.mn's own login page uses.
+     */
+    loginMode: (process.env.BTGT_LOGIN_MODE || "form").trim() === "ajax-json" ? ("ajax-json" as const) : ("form" as const),
+    /** Page opened first in ajax-json mode (initial session cookie), default "/". */
+    loginPageUrl: (process.env.BTGT_LOGIN_PAGE_URL || baseUrl).trim(),
+    usernameField: process.env.BTGT_USERNAME_FIELD?.trim() || "username",
+    usernameOverride: Boolean(process.env.BTGT_USERNAME_FIELD?.trim()),
+    passwordField: process.env.BTGT_PASSWORD_FIELD?.trim() || "password",
+    passwordOverride: Boolean(process.env.BTGT_PASSWORD_FIELD?.trim()),
     /** Upstream requests per batch (one cron run or one "run a batch" click). */
     batchSize: int(process.env.BTGT_SYNC_BATCH_SIZE, 10, 1, 100),
     timeoutMs: int(process.env.BTGT_REQUEST_TIMEOUT_MS, 30_000, 2_000, 120_000),
@@ -44,21 +51,12 @@ export function missingConfig(e = btgtEnv()): string[] {
   const out: string[] = [];
   if (!e.username) out.push("BTGT_USERNAME");
   if (!e.password) out.push("BTGT_PASSWORD");
-  if (!e.loginUrl) out.push("BTGT_LOGIN_URL");
-  if (!e.usernameField) out.push("BTGT_USERNAME_FIELD");
-  if (!e.passwordField) out.push("BTGT_PASSWORD_FIELD");
+  if (e.sessionKey.length < 16) out.push("BTGT_SESSION_ENCRYPTION_KEY");
   return out;
-}
-
-/** "ab•••yz" — enough to recognise the account, never the full value. */
-export function maskUsername(u: string): string {
-  if (!u) return "";
-  if (u.length <= 3) return `${u[0]}•••`;
-  return `${u.slice(0, 2)}•••${u.slice(-1)}`;
 }
 
 /** Secrets that must never appear in logs or messages. */
 export function btgtSecrets(): string[] {
   const e = btgtEnv();
-  return [e.password, e.sessionKey].filter((s) => s && s.length >= 4);
+  return [e.username, e.password, e.sessionKey].filter((s) => s && s.length >= 4);
 }

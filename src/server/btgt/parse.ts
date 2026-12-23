@@ -426,24 +426,56 @@ export function parseInvoice(html: string): ParsedInvoice {
 /** A page that asks for a password means the session is not (or no longer) authenticated. */
 export function looksLikeLoginPage(html: string): boolean {
   const $ = cheerio.load(html);
-  return $("form input[type=password]").length > 0;
+  return $("input[type=password]").length > 0;
 }
 
-export type LoginForm = { action: string | null; method: string; fields: Record<string, string>; inputNames: string[]; hasCaptcha: boolean };
+export function loginChallenge(html: string) {
+  if (/captcha|cf-turnstile/i.test(html)) return "CAPTCHA";
+  if (/one-time-code|нэг удаагийн код|баталгаажуулах код|\b(?:otp|mfa|2fa)\b|two[- ]factor|(?:name|id)=["'][^"']*(?:otp|mfa)/i.test(html)) return "MFA";
+  return null;
+}
 
-/** The form that contains a password input: action, hidden fields (CSRF etc.) and input names. */
-export function parseLoginForm(html: string): LoginForm | null {
+export function parseLoginForm(html: string) {
   const $ = cheerio.load(html);
-  const form = $("form").filter((_, f) => $(f).find("input[type=password]").length > 0).first();
-  if (!form.length) return null;
-  const fields: Record<string, string> = {};
-  form.find("input[type=hidden][name]").each((_, i) => {
-    fields[$(i).attr("name")!] = $(i).attr("value") ?? "";
+  const password = $("form input[type=password]:enabled").first();
+  const form = password.closest("form");
+  // app.gps.mn renders standalone inputs and posts aliases through jQuery.
+  // Recognize only this known handler. Never evaluate upstream JavaScript.
+  const ajaxPath = "/index.php/ajax/index/login";
+  const ajax = !form.length && $("input[name=username]").length > 0 &&
+    $("input[type=password][name=password]").length > 0 && $("script").toArray().some(el => {
+      const script = $(el).text();
+      return script.includes(ajaxPath) && /\$\.post\(\s*status_page\s*,\s*\{\s*u\s*:\s*user\s*,\s*p\s*:\s*pass\s*,\s*a\s*:\s*alogin/.test(script);
+    });
+  if (!form.length && !ajax) return null;
+  const inputs = (ajax ? $.root() : form).find("input[name]:enabled");
+  const candidates = inputs.filter("input:not([type]), [type=text], [type=email], [type=tel], [type=number]");
+  const username = candidates.filter("[autocomplete~=username]").first().attr("name")
+    || candidates.filter((_, el) => /user|login|email|account|phone/i.test($(el).attr("name")!)).first().attr("name")
+    || candidates.first().attr("name");
+  const buttons = form.find("button:not([type]):enabled, button[type=submit]:enabled, input[type=submit]:enabled");
+  const login = buttons.filter((_, el) => /login|sign[ -]?in|нэвтрэх/i.test([$(el).attr("name"), $(el).attr("value"), $(el).text()].join(" ")));
+  const submit = (login.length ? login : buttons).first();
+  const fields: Record<string, string | string[]> = Object.create(null);
+  inputs.filter("[type=hidden]").add(submit).each((_, el) => {
+    const name = $(el).attr("name");
+    if (!name) return;
+    const value = $(el).attr("value") ?? "";
+    fields[name] = fields[name] === undefined ? value : [fields[name], value].flat();
   });
-  const inputNames = form
-    .find("input[name]")
-    .toArray()
-    .map((i) => `${$(i).attr("name")} (${($(i).attr("type") || "text").toLowerCase()})`);
-  const hasCaptcha = form.find("[class*=captcha], [id*=captcha], [name*=captcha], .g-recaptcha, .h-captcha, img[src*=captcha]").length > 0;
-  return { action: form.attr("action") ?? null, method: (form.attr("method") || "post").toLowerCase(), fields, inputNames, hasCaptcha };
+  if (ajax) fields.a = $("input[name=autologin]:checked").length ? "checked" : "";
+  const csrf = $('meta[name="csrf-token"]').attr("content");
+  const param = $('meta[name="csrf-param"]').attr("content");
+  if (csrf && param) fields[param] ??= csrf;
+  return {
+    ajax,
+    action: ajax ? ajaxPath : submit.attr("formaction") ?? form.attr("action") ?? null,
+    method: (submit.attr("formmethod") || form.attr("method") || "post").trim().toLowerCase(),
+    usernameNames: candidates.toArray().map(el => $(el).attr("name")!),
+    username: ajax ? "u" : username,
+    password: ajax ? "p" : password.attr("name"), fields,
+    csrfHeader: csrf && !param ? csrf : undefined,
+    inputNames: inputs.toArray().map((i) => `${$(i).attr("name")} (${($(i).attr("type") || "text").toLowerCase()})`),
+    hasCaptcha: loginChallenge(html) === "CAPTCHA",
+  };
 }

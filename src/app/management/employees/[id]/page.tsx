@@ -65,7 +65,7 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
               <dt className="text-muted-foreground">Эх сурвалж</dt>
               <dd>{e.timelyEmployeeId ? "Timely" : e.dataSource === "MANUAL" ? "Гараар нэмсэн" : "Туршилт"}</dd>
               <dt className="text-muted-foreground">Нэвтрэх нэр</dt>
-              <dd>{e.loginName ?? e.email ?? "—"}</dd>
+              <dd>{e.loginName ?? (e.dataSource === "TIMELY" ? e.phone : null) ?? e.email ?? "—"}</dd>
               <dt className="text-muted-foreground">Сүүлд идэвхтэй</dt>
               <dd>{formatDateTime(e.lastActivityAt)}</dd>
               <dt className="text-muted-foreground">Нээлттэй сесс</dt>
@@ -111,7 +111,7 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
             <section>
               <SectionTitle>{e.passwordHash ? "Нууц үг сэргээх" : "Бүртгэл идэвхжүүлэх"}</SectionTitle>
               <Card className="p-4">
-                <CodePanel action={issueCodeAction.bind(null, e.id)} label={e.passwordHash ? "Сэргээх код үүсгэх" : "Идэвхжүүлэх код үүсгэх"} appUrl={appConfig().appUrl} />
+                <CodePanel action={issueCodeAction.bind(null, e.id)} label={e.dataSource === "TIMELY" ? "Түр нууц үг үүсгэх" : e.passwordHash ? "Сэргээх код үүсгэх" : "Идэвхжүүлэх код үүсгэх"} appUrl={appConfig().appUrl} />
               </Card>
             </section>
           )}

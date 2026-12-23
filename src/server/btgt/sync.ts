@@ -29,7 +29,6 @@ export const SYNC_LOCK = "btgt-sync";
 export const ACTIVE_STATUSES = ["PENDING", "RUNNING"] as const;
 export const MAX_ATTEMPTS = 3;
 export const WINDOW_DAYS = 7;
-export const MAX_RANGE_DAYS = 366;
 const TASK_LEASE_MS = 10 * 60_000;
 const KIND_ORDER = ["SHIPMENT_LIST", "SHIPMENT_DETAIL", "INVOICE"] as const;
 type TaskKind = (typeof KIND_ORDER)[number];
@@ -52,9 +51,9 @@ export function dateWindows(from: string, to: string, size = WINDOW_DAYS): [stri
 
 export function validateRange(from: string, to: string, today = ubDayKey(new Date())): string | null {
   if (!DAY_RE.test(from) || !DAY_RE.test(to) || Number.isNaN(dayMs(from)) || Number.isNaN(dayMs(to))) return "Огноог YYYY-MM-DD хэлбэрээр оруулна уу.";
+  if (addDays(from, 0) !== from || addDays(to, 0) !== to) return "Огноо буруу байна.";
   if (from > to) return "Эхлэх огноо дуусах огнооноос хойш байна.";
   if (to > today) return "Ирээдүйн огноо сонгох боломжгүй.";
-  if ((dayMs(to) - dayMs(from)) / 86400_000 + 1 > MAX_RANGE_DAYS) return `Нэг удаад ${MAX_RANGE_DAYS} хоногоос ихгүй хугацаа сонгоно уу (түүхэн датаг хэсэгчлэн татна).`;
   return null;
 }
 
@@ -66,7 +65,10 @@ export async function createSyncJob(opts: { from: string; to: string; mode?: "MA
   if (active) throw new SyncError("Өөр таталт явагдаж байна. Дуусах эсвэл цуцлахыг хүлээнэ үү.");
   return prisma.$transaction(async (tx) => {
     const job = await tx.btgtSyncJob.create({ data: { mode: opts.mode ?? "MANUAL", dateFrom: opts.from, dateTo: opts.to, createdById: opts.actorId ?? null } });
-    await tx.btgtSyncTask.createMany({ data: dateWindows(opts.from, opts.to).map(([a, b]) => ({ jobId: job.id, kind: "SHIPMENT_LIST", refId: `${a}..${b}`, nextAttemptAt: new Date() })) });
+    const windows = dateWindows(opts.from, opts.to);
+    for (let i = 0; i < windows.length; i += 500) {
+      await tx.btgtSyncTask.createMany({ data: windows.slice(i, i + 500).map(([a, b]) => ({ jobId: job.id, kind: "SHIPMENT_LIST", refId: `${a}..${b}`, nextAttemptAt: new Date() })) });
+    }
     return job;
   });
 }
@@ -98,13 +100,23 @@ export async function retryFailedTasks(jobId: string) {
 }
 
 export type BatchResult = {
-  status: "IDLE" | "LOCKED" | "DISABLED" | "PROCESSED" | "DEFERRED" | "STOPPED";
+  status: "IDLE" | "LOCKED" | "PROCESSED" | "DEFERRED" | "STOPPED";
   jobId?: string;
   jobStatus?: string;
   processed: number;
   requests: number;
   message: string;
 };
+
+// Only the long-lived local scheduler follows batches. Release the sync lock
+// between batches so cancel, retry and unrelated scheduler steps remain responsive.
+export async function continueActiveSync(first: BatchResult, next = () => runSyncBatch(), delayMs = btgtEnv().delayMs) {
+  let result = first;
+  while (result.jobId === first.jobId && result.status === "PROCESSED" && result.jobStatus === "RUNNING" && result.processed > 0) {
+    await new Promise(resolve => setTimeout(resolve, delayMs));
+    result = await next();
+  }
+}
 
 function backoffMs(attempts: number) {
   return 60_000 * 4 ** Math.max(0, attempts - 1); // 1 min, 4 min, 16 min
@@ -119,9 +131,8 @@ function short(e: unknown): string {
  * Process one batch of the active job. `source` is injectable (tests);
  * by default a real BtgtClient with the encrypted session is used.
  */
-export async function runSyncBatch(opts: { source?: BtgtSource; maxRequests?: number; now?: Date; ignoreSwitch?: boolean } = {}): Promise<BatchResult> {
+export async function runSyncBatch(opts: { source?: BtgtSource; maxRequests?: number; now?: Date } = {}): Promise<BatchResult> {
   const env = btgtEnv();
-  if (!env.syncEnabled && !opts.ignoreSwitch) return { status: "DISABLED", processed: 0, requests: 0, message: "BTGT_SYNC_ENABLED=false" };
   const r = await withLock(SYNC_LOCK, 15 * 60_000, () => runLocked(opts, env.batchSize));
   return r ?? { status: "LOCKED", processed: 0, requests: 0, message: "Өөр багц ажиллаж байна" };
 }
@@ -197,7 +208,7 @@ async function runLocked(opts: { source?: BtgtSource; maxRequests?: number; now?
       });
       if (final) await markFailed(job.id, task);
       await logIntegration({ integration: "BTGT", operation: task.kind, level: final ? "ERROR" : "WARN", message: short(e), httpStatus: e instanceof BtgtHttpError ? e.status : null, details: { taskId: task.id, attempts } });
-      if (!(e instanceof BtgtParseError || e instanceof BtgtHttpError || e instanceof BtgtUrlError)) console.error("[btgt-sync]", e instanceof Error ? e.message : e);
+      if (!(e instanceof BtgtParseError || e instanceof BtgtHttpError || e instanceof BtgtUrlError)) console.error("[btgt-sync] Unexpected sync failure");
     }
   }
 
@@ -233,8 +244,8 @@ async function processTask(job: Job, task: Task, source: BtgtSource) {
     const shipments = await upsertShipments(parseShipmentList(await source.shipmentList(from, to)));
     // AUTO (incremental) jobs skip shipments that are locked and already complete: they no longer change.
     const todo = shipments.filter((s) => s.detailPath && !(job.mode === "AUTO" && s.locked && s.detailStatus === "DONE"));
-    if (todo.length) await prisma.btgtSyncTask.createMany({ data: todo.map((s) => ({ jobId: job.id, kind: "SHIPMENT_DETAIL", refId: s.id, nextAttemptAt: new Date() })), skipDuplicates: true });
-    await prisma.btgtSyncJob.update({ where: { id: job.id }, data: { shipmentsTotal: { increment: todo.length } } });
+    const inserted = await prisma.btgtSyncTask.createMany({ data: todo.map((s) => ({ jobId: job.id, kind: "SHIPMENT_DETAIL", refId: s.id, nextAttemptAt: new Date() })), skipDuplicates: true });
+    await prisma.btgtSyncJob.update({ where: { id: job.id }, data: { shipmentsTotal: { increment: inserted.count } } });
     return;
   }
   if (kind === "SHIPMENT_DETAIL") {
@@ -242,9 +253,9 @@ async function processTask(job: Job, task: Task, source: BtgtSource) {
     if (!shipment?.detailPath) return;
     const orders = await upsertShipmentOrders(shipment.id, parseShipmentOrders(await source.page(shipment.detailPath)), shipment.shipDate);
     const todo = orders.filter((o) => o.viewPath);
-    if (todo.length) await prisma.btgtSyncTask.createMany({ data: todo.map((o) => ({ jobId: job.id, kind: "INVOICE", refId: o.id, nextAttemptAt: new Date() })), skipDuplicates: true });
+    const inserted = await prisma.btgtSyncTask.createMany({ data: todo.map((o) => ({ jobId: job.id, kind: "INVOICE", refId: o.id, nextAttemptAt: new Date() })), skipDuplicates: true });
     await prisma.btgtShipment.update({ where: { id: shipment.id }, data: { detailStatus: "DONE" } });
-    await prisma.btgtSyncJob.update({ where: { id: job.id }, data: { shipmentsDone: { increment: 1 }, ordersFound: { increment: todo.length } } });
+    await prisma.btgtSyncJob.update({ where: { id: job.id }, data: { shipmentsDone: { increment: 1 }, ordersFound: { increment: inserted.count } } });
     return;
   }
   const order = await prisma.btgtOrder.findUnique({ where: { id: task.refId }, select: { id: true, viewPath: true } });
@@ -283,13 +294,11 @@ async function finishIfDone(jobId: string, now: Date): Promise<string> {
 
 /**
  * Called by the scheduler: create an automatic incremental job when due
- * (setting btgt.autoEnabled, BTGT_SYNC_ENABLED), then run one batch of
+ * (setting btgt.autoEnabled), then run one batch of
  * whatever job is active. Never backfills history on its own: at most the
  * last 7 days are read automatically.
  */
-export async function scheduledBtgtSync(now = new Date(), opts: { dryRun?: boolean } = {}) {
-  const env = btgtEnv();
-  if (!env.syncEnabled) return { skipped: "BTGT_SYNC_ENABLED=false" };
+export async function scheduledBtgtSync(now = new Date(), opts: { dryRun?: boolean; continuous?: boolean } = {}) {
   const s = await getSettings();
   const active = await prisma.btgtSyncJob.findFirst({ where: { status: { in: [...ACTIVE_STATUSES] } }, select: { id: true } });
   let created: string | null = null;
@@ -312,6 +321,9 @@ export async function scheduledBtgtSync(now = new Date(), opts: { dryRun?: boole
   if (opts.dryRun) return { active: Boolean(active), wouldRunBatch: Boolean(active) };
   if (!active && !created) return { skipped: "Хүлээгдэж буй таталт алга" };
   const r = await runSyncBatch({ now });
+  if (opts.continuous) {
+    void continueActiveSync(r).catch(() => console.error("[btgt] Таталт дараагийн хуваариар үргэлжилнэ."));
+  }
   return { created, ...r };
 }
 

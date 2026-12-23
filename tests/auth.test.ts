@@ -9,6 +9,21 @@ import { mkEmp, resetDb } from "./helpers";
 
 beforeEach(resetDb);
 
+it("Timely: temporary password binds to phone and cannot be reused", async () => {
+  const admin = await mkEmp("Admin", { roles: ["SYSTEM_ADMIN"] });
+  const emp = await mkEmp("Worker", { activated: false });
+  const phone = "99112233";
+  await prisma.employee.update({ where: { id: emp.id }, data: { phone, dataSource: "TIMELY" } });
+  const { code } = await issueActivationCode(emp.id, admin.id);
+  expect(await checkActivationCode(code)).toMatchObject({ phoneLogin: true, suggestedLogin: phone });
+  const input = { code, loginName: phone, password: "New-pass2026", confirm: "New-pass2026" };
+  expect((await completeActivation({ ...input, loginName: "other" })).ok).toBe(false);
+  expect((await completeActivation({ ...input, password: code, confirm: code })).ok).toBe(false);
+  expect((await completeActivation(input)).ok).toBe(true);
+  expect((await completeActivation(input)).ok).toBe(false);
+  expect((await verifyLogin("+976 " + phone, input.password, "phone-test")).ok).toBe(true);
+});
+
 describe("Ажилтны бүртгэл идэвхжүүлэх", () => {
   it("админы код нэг удаа ажиллаж, нэвтрэх нэр/нууц үг тохируулна", async () => {
     const admin = await mkEmp("Админ", { roles: ["SYSTEM_ADMIN"] });

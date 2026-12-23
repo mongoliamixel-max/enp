@@ -11,15 +11,16 @@ import { AccessError, isAdmin } from "@/server/access";
 import { issueActivationCode } from "@/server/activation";
 import { deactivateEmployee, reactivateEmployee, setDirectManager, setEmployeeFlags, setManagerScope, setRoles } from "@/server/employees";
 import { filterEligible } from "@/server/directory";
-import { getAllowlist, NOTIFY_TEST_LIMIT, setSetting } from "@/server/settings";
-import { checkAttendanceAccess, testConnection, requestAutomationSupported } from "@/server/timely/service";
+import { getSetting, getAllowlist, NOTIFY_TEST_LIMIT, setSetting } from "@/server/settings";
+import { notificationsLive, checkAttendanceAccess, testConnection, requestAutomationSupported } from "@/server/timely/service";
 import { syncEmployees } from "@/server/timely/sync";
 import { previewEmployeeSync, type SyncPreview } from "@/server/timely/sync-preview";
 import { dispatchNotifications, enqueue, retryNotification } from "@/server/notifications/outbox";
 import { createSchedule, sendNow, setScheduleStatus, updateSchedule } from "@/server/notifications/schedules";
 import { ATTENDANCE_RULES, runAttendanceRule, type AttendanceRuleKey } from "@/server/automation/attendance";
 import { runJobs } from "@/server/scheduler";
-import { timelyEnv } from "@/server/env";
+import { fetchAttendanceSummary, TimelyError } from "@/server/timely/client";
+import { timelyEnv, timelyMode } from "@/server/env";
 import { DomainError, withUniqueCode } from "@/server/tasks";
 import { normalizePhone } from "@/lib/format";
 import { run, str } from "@/app/actions/run";
@@ -79,6 +80,31 @@ export async function previewSyncAction(_: SyncPreviewState): Promise<SyncPrevie
     console.error("[sync-preview]", e instanceof Error ? e.message : e);
     return { ok: false, message: "Шалгах үед алдаа гарлаа. Дахин оролдоно уу." };
   }
+}
+
+export async function attendanceSummaryAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const actor = await admin();
+    if (timelyMode() !== "live") throw new DomainError("Timely-ийн бодит холболт шаардлагатай.");
+    const from = str(fd, "dateFrom");
+    const to = str(fd, "dateTo");
+    const value = str(fd, "identifier").trim();
+    const byId = str(fd, "lookup") === "workerId";
+    if (byId && !/^\d+$/.test(value)) throw new DomainError("Timely ажилтны дугаарыг шалгана уу.");
+    try {
+      const r = await fetchAttendanceSummary(byId ? { workerId: Number(value) } : { phone: value }, from, to);
+      await audit(actor.id, "TIMELY_ATTENDANCE_SUMMARY", "INTEGRATION", "TIMELY", { from, to });
+      const name = [r.workerName, r.division, r.position].filter(Boolean).join(" · ");
+      return [name, `${from} – ${to}`, `Ажилласан ${r.workedDays} өдөр, ${r.workedHours} цаг`,
+        `Ажиллавал зохих ${r.supposedWorkDays} өдөр, ${r.supposedWorkHours} цаг`,
+        `Сарын ажлын өдөр ${r.supposedWorkDaysOfMonth}`].filter(Boolean).join(" · ");
+    } catch (error) {
+      if (!(error instanceof TimelyError)) throw error;
+      if (error.kind === "scope") throw new DomainError("Timely түлхүүрт attendance:read эрх шаардлагатай.");
+      if (error.kind === "not_found") throw new DomainError("Ажилтан олдсонгүй.");
+      throw new DomainError(error.httpStatus === null ? error.message : "Ирцийн товчоо авч чадсангүй. Дугаар, огноо болон холболтоо шалгана уу.");
+    }
+  }, []);
 }
 
 export async function checkAttendanceAction(_: ActionState): Promise<ActionState> {
@@ -157,6 +183,10 @@ export async function sendTestNotificationAction(_: ActionState, fd: FormData): 
     const [employeeId] = await filterEligible(a, "notify", ids(fd, "employeeId").slice(0, 1));
     if (!employeeId) throw new DomainError("Хүлээн авагчийг сонгоно уу (Timely-тэй холбогдсон идэвхтэй ажилтан).");
     if (fd.get("confirmTest") !== "on") throw new DomainError("Сонгосон хүнд туршилтын мэдэгдэл илгээхийг баталгаажуулна уу.");
+    if (!await notificationsLive()) throw new DomainError("Эхлээд бодит илгээлтийг идэвхжүүлнэ үү.");
+    if (await getSetting("timely.notifyTestMode") !== "false" && !(await getAllowlist()).includes(employeeId)) {
+      throw new DomainError("Энэ ажилтныг туршилтын жагсаалтад нэмнэ үү.");
+    }
     const key = `TEST:${employeeId}:${Date.now()}`;
     await enqueue(prisma, [{ event: "TEST", employeeId, dedupeKey: key, source: "TEST", createdById: a.id }]);
     await audit(a.id, "NOTIFICATION_TEST", "EMPLOYEE", employeeId);

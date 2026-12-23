@@ -32,7 +32,7 @@ function Chips({ items, active, base }: { items: readonly { key: string; label: 
           href={`${base}filter=${f.key}`}
           aria-current={f.key === active ? "true" : undefined}
           className={cn(
-            "inline-flex min-h-11 items-center rounded-full border px-4 text-[15px] font-semibold whitespace-nowrap",
+            "inline-flex min-h-11 items-center rounded-full border px-4 text-[13px] font-semibold whitespace-nowrap",
             f.key === active ? "border-primary bg-primary-soft text-primary" : "border-border bg-white text-muted-foreground",
           )}
         >
@@ -58,7 +58,7 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
         <Tabs label="Ажлын жагсаалт" active="assigned" items={[{ key: "mine", label: "Надад", href: "/tasks" }, { key: "assigned", label: "Миний өгсөн", href: "/tasks?tab=assigned" }]} />
         <Chips items={ASSIGNED_FILTERS} active={filter} base="/tasks?tab=assigned&" />
         {tasks.length ? (
-          <div className="space-y-3">{tasks.map((t) => <ManagedTaskCard key={t.id} t={t} />)}</div>
+          <div className="space-y-2">{tasks.map((t) => <ManagedTaskCard key={t.id} t={t} />)}</div>
         ) : (
           <EmptyState title="Энд ажил алга" action={filter === "open" ? <LinkButton href="/tasks/new">Шинэ даалгавар өгөх</LinkButton> : undefined} />
         )}
@@ -74,7 +74,7 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
       {manager && <Tabs label="Ажлын жагсаалт" active="mine" items={[{ key: "mine", label: "Надад", href: "/tasks" }, { key: "assigned", label: "Миний өгсөн", href: "/tasks?tab=assigned" }]} />}
       <Chips items={MINE_FILTERS} active={filter} base="/tasks?" />
       {rows.length ? (
-        <div className="space-y-3">{rows.map((a) => <MyTaskCard key={a.id} a={a} />)}</div>
+        <div className="space-y-2">{rows.map((a) => <MyTaskCard key={a.id} a={a} />)}</div>
       ) : (
         <EmptyState title={filter === "open" ? "Одоогоор хийх ажил алга" : "Энд ажил алга"} />
       )}

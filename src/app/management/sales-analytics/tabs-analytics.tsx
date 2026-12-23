@@ -32,7 +32,7 @@ export function ExportLink({ type, f, label, extra = {} }: { type: string; f: Sa
   return (
     <a
       href={`/api/management/sales-analytics/export?${filterQuery(f, { type, ...extra })}`}
-      className="inline-flex min-h-11 items-center gap-2 rounded-[var(--radius-md)] border border-border bg-white px-4 text-[15px] font-semibold hover:bg-muted"
+      className="inline-flex min-h-10 md:min-h-8 items-center gap-2 rounded-[var(--radius-md)] border border-border bg-white px-4 text-sm font-semibold hover:bg-muted"
     >
       Excel: {label}
     </a>
@@ -55,7 +55,7 @@ export async function OverviewTab({ f, sp, lastSync }: { f: SalesFilters; sp: SP
           Дата бүрэн биш: падааны {s.completeness}% дэлгэрэнгүй татагдсан{s.failed ? `, ${s.failed} алдаатай` : ""}{lastSync.active ? ". Таталт явагдаж байна" : ""}. Бүтээгдэхүүний тоо, дүн одоогоор бүрэн биш.
         </Alert>
       )}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
         <Kpi label="Нийт захиалгын дүн" value={money(s.orderAmount)} />
         <Kpi label="Хүргэлтийн дүн" value={money(s.deliveredAmount)} hint={s.returnAmount ? `Буцаалт ${money(s.returnAmount)}` : undefined} />
         <Kpi label="Цэвэр борлуулалт" value={s.netSales == null ? "Баталгаажаагүй" : money(s.netSales)} hint={s.netSales == null ? "Зарим падаанд хүргэлт/буцаалтын дүн алга" : "Хүргэлт − буцаалт"} tone={s.netSales == null ? "warning" : undefined} />
@@ -80,32 +80,56 @@ export async function OverviewTab({ f, sp, lastSync }: { f: SalesFilters; sp: SP
       >
         Борлуулалтын явц (захиалгын дүн)
       </SectionTitle>
-      <Card className="p-4">
+      <Card className="p-2.5">
         <TrendBars rows={trend.map((t) => ({ key: t.key, value: t.orderAmount }))} />
+        <details className="mt-2 border-t border-border pt-2">
+          <summary className="cursor-pointer text-sm font-semibold text-primary">
+            {unit === "day" ? "Өдөр бүрийн дүн" : "Сар бүрийн дүн"} ({trend.length})
+          </summary>
+          <div className="mt-2 max-h-64 overflow-auto">
+            <Table>
+              <THead><TR>
+                <TH>Хугацаа</TH><TH className="text-right">Падаан</TH>
+                <TH className="text-right">Захиалга</TH><TH className="text-right">Хүргэлт</TH>
+              </TR></THead>
+              <TBody>
+                {trend.slice().reverse().map(t => (
+                  <TR key={t.key} className="tabular-nums">
+                    <TD className="whitespace-nowrap">{unit === "day" && t.key !== "Огноогүй" ?
+                      <Link prefetch={false} className="text-primary hover:underline" href={link("invoices", { ...f, from: t.key, to: t.key })}>{t.key}</Link> : t.key}</TD>
+                    <TD className="text-right">{t.invoices}</TD>
+                    <TD className="text-right">{money(t.orderAmount)}</TD>
+                    <TD className="text-right">{money(t.deliveredAmount)}</TD>
+                  </TR>
+                ))}
+              </TBody>
+            </Table>
+          </div>
+        </details>
       </Card>
 
-      <div className="mt-2 grid gap-4 lg:grid-cols-2">
+      <div className="mt-2 grid gap-2 lg:grid-cols-2">
         <div>
           <SectionTitle>Сувгаар (падааны мөрийн дүн)</SectionTitle>
-          <Card className="p-4">
+          <Card className="p-2.5">
             <BarList rows={channels.filter((c) => c.amount > 0).map((c) => ({ key: c.id, label: c.name, value: c.amount, href: link("channels", f) }))} />
           </Card>
         </div>
         <div>
           <SectionTitle>Худалдааны төлөөлөгчөөр (захиалгын дүн)</SectionTitle>
-          <Card className="p-4">
+          <Card className="p-2.5">
             <BarList rows={reps.slice(0, 10).map((r) => ({ key: r.id ?? "none", label: r.name, value: r.orderAmount }))} />
           </Card>
         </div>
         <div>
           <SectionTitle>Шилдэг бүтээгдэхүүн</SectionTitle>
-          <Card className="p-4">
+          <Card className="p-2.5">
             <BarList rows={products.rows.map((p) => ({ key: p.id, label: p.name, value: p.amount, href: link("products", f, { productId: p.id }) }))} />
           </Card>
         </div>
         <div>
           <SectionTitle>Шилдэг харилцагч</SectionTitle>
-          <Card className="p-4">
+          <Card className="p-2.5">
             <BarList rows={customers.rows.map((c) => ({ key: c.id ?? c.name, label: c.name, value: c.amount, href: c.id ? link("customers", f, { customerId: c.id }) : undefined }))} />
           </Card>
         </div>
@@ -200,23 +224,23 @@ async function ProductDetail({ f, measure }: { f: SalesFilters; measure: "qty" |
   const v = (x: { qty: number; amount: number }) => (measure === "qty" ? qty(x.qty) : money(x.amount));
   return (
     <>
-      <Link href={back} className="mb-2 inline-flex min-h-11 items-center text-[15px] font-semibold text-muted-foreground hover:underline">
+      <Link href={back} className="mb-2 inline-flex min-h-10 md:min-h-8 items-center text-sm font-semibold text-muted-foreground hover:underline">
         ← Бүх бүтээгдэхүүн
       </Link>
       <h2 className="text-lg font-bold">
         {d.product.name} <span className="font-mono text-[14px] text-muted-foreground">{d.product.code}</span>
       </h2>
       {d.product.barcode && <p className="text-sm text-muted-foreground">Баркод: {d.product.barcode}</p>}
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mt-4 grid gap-2 lg:grid-cols-2">
         <div>
           <SectionTitle>Сувгаар</SectionTitle>
-          <Card className="p-4">
+          <Card className="p-2.5">
             <BarList rows={d.byChannel.filter((c) => c.qty > 0).map((c) => ({ key: c.id, label: c.name, value: measure === "qty" ? c.qty : c.amount }))} format={measure === "qty" ? qty : money} />
           </Card>
         </div>
         <div>
           <SectionTitle>Худалдааны төлөөлөгчөөр</SectionTitle>
-          <Card className="p-4">
+          <Card className="p-2.5">
             <BarList rows={d.byRep.map((r) => ({ key: r.id ?? "none", label: r.name, value: measure === "qty" ? r.qty : r.amount }))} format={measure === "qty" ? qty : money} />
           </Card>
         </div>
@@ -453,7 +477,7 @@ async function CustomerDetail({ f }: { f: SalesFilters }) {
   if (!d) return <EmptyState title="Харилцагч олдсонгүй" action={<Link href={back}>Буцах</Link>} />;
   return (
     <>
-      <Link href={back} className="mb-2 inline-flex min-h-11 items-center text-[15px] font-semibold text-muted-foreground hover:underline">
+      <Link href={back} className="mb-2 inline-flex min-h-10 md:min-h-8 items-center text-sm font-semibold text-muted-foreground hover:underline">
         ← Бүх харилцагч
       </Link>
       <h2 className="text-lg font-bold">{d.customer.name}</h2>

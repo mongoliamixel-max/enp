@@ -4,6 +4,7 @@ import { timelyEnv, timelyMode } from "@/server/env";
 import { prisma } from "@/server/db";
 import { getSettings, setSetting } from "@/server/settings";
 import {
+  keyFingerprint,
   clearTimelyTokenCache,
   fetchCompany,
   fetchEmployeeAttendance,
@@ -64,10 +65,17 @@ export const SCOPE_PURPOSE: Record<Scope, string> = {
   "notification:send": "Timely апп руу мэдэгдэл илгээх",
 };
 
+export function scopesCurrent(s: Awaited<ReturnType<typeof getSettings>>) {
+  const { apiKey } = timelyEnv();
+  return Boolean(apiKey && s["timely.scopesCheckedAt"] && s["timely.checkedKeyHash"] === keyFingerprint(apiKey));
+}
+
 /** Scopes granted to the key, as last reported by POST /auth/token (mock: all). */
 export async function grantedScopes(): Promise<string[]> {
   if (isMock()) return [...ALL_SCOPES];
-  const s = (await getSettings())["timely.scopes"];
+  const settings = await getSettings();
+  if (!scopesCurrent(settings)) return [];
+  const s = settings["timely.scopes"];
   return s ? s.split(",").filter(Boolean) : [];
 }
 
@@ -92,14 +100,16 @@ export async function testConnection(): Promise<ConnectionTest> {
   }
   try {
     clearTimelyTokenCache();
+    const fingerprint = keyFingerprint(timelyEnv().apiKey);
     const { scopes } = await getAccessToken(true);
     const now = new Date().toISOString();
     await setSetting("timely.scopes", scopes.join(","));
     await setSetting("timely.scopesCheckedAt", now);
+    await setSetting("timely.checkedKeyHash", fingerprint);
     const missing = REQUIRED_SCOPES.filter((s) => !scopes.includes(s));
     const company = scopes.includes("company:read") ? await fetchCompany() : null;
     await setSetting("timely.lastApiSuccessAt", now);
-    if (company?.name) await setSetting("timely.companyName", company.name);
+    await setSetting("timely.companyName", company?.name ?? "");
     // A successful test clears an auth pause on the notification queue.
     const s = await getSettings();
     if (s["timely.notifyPauseReason"] === "AUTH") {
@@ -177,9 +187,8 @@ export async function checkAttendanceAccess(now = new Date()): Promise<Attendanc
  * not provide. Kept here so the administrator sees exactly what is missing.
  */
 export const REQUEST_AUTOMATION_GAPS = [
-  "Хүсэлтийн жагсаалт (хүлээгдэж буй хүсэлтүүд, тус бүрийн ID, үүссэн огноо) авах endpoint байхгүй.",
-  "Хүсэлтийг батлах хүн (approver / батлах дараалал)-ийг өгөх endpoint байхгүй.",
-  "Ирцийн хариу дахь «requests» талбарын дотоод бүтэц баримтжуулаагүй (\"may evolve\") тул хүсэлтийг найдвартай таних боломжгүй.",
+  "Timely-ийн API нь хүлээгдэж буй хүсэлт болон батлах хүнийг заадаггүй.",
+  "Энэ аппын Хүсэлт хэсэгт үүсгэсэн хүсэлтийн мэдэгдэл болон гараар илгээх мэдэгдэл тусдаа ажиллана.",
 ] as const;
 
 export function requestAutomationSupported(): boolean {

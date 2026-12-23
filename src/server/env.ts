@@ -2,6 +2,8 @@
 // every call (so tests can change process.env) and secrets are never logged.
 // Nothing here is ever sent to the browser (no NEXT_PUBLIC_ variables).
 
+import { readTimelyKey } from "./timely/key";
+
 const bool = (v: string | undefined, dflt = false) => (v === undefined || v === "" ? dflt : v === "true");
 
 export function appConfig() {
@@ -18,9 +20,10 @@ export function isProduction() {
 }
 
 export function timelyEnv() {
-  const apiKey = (process.env.TIMELY_API_KEY || "").trim();
+  const { apiKey, keySource } = readTimelyKey();
   return {
-    baseUrl: (process.env.TIMELY_API_BASE_URL || "https://api.timely.mn/openapi").replace(/\/+$/, ""),
+    keySource,
+    baseUrl: keySource === "file" ? "https://api.timely.mn/openapi" : (process.env.TIMELY_API_BASE_URL || "https://api.timely.mn/openapi").replace(/\/+$/, ""),
     apiKey,
     /** Upper bound for real notifications; an administrator must still activate them. */
     notificationsEnabled: bool(process.env.TIMELY_NOTIFICATIONS_ENABLED),
@@ -28,20 +31,20 @@ export function timelyEnv() {
     /** Upper bound for attendance/request automation; each rule must also be enabled by an administrator. */
     automationEnabled: bool(process.env.TIMELY_AUTOMATION_ENABLED),
     /** Built-in mock Timely service. Defaults to on when no API key is configured. */
-    mock: bool(process.env.TIMELY_MOCK, !apiKey),
+    mock: bool(process.env.TIMELY_MOCK, keySource === "env" && !apiKey),
   };
 }
 
 /** "live" talks to api.timely.mn; "mock" uses the labelled in-process mock service. */
 export function timelyMode(): "live" | "mock" {
   const t = timelyEnv();
-  return t.apiKey && !t.mock ? "live" : "mock";
+  return !t.mock && (t.apiKey || t.keySource !== "env") ? "live" : "mock";
 }
 
 /** Remove known secrets from any text before it is logged or shown. */
 export function redact(text: string): string {
   let out = text;
-  for (const secret of [process.env.TIMELY_API_KEY, process.env.APP_SECRET, process.env.CRON_SECRET, process.env.BTGT_PASSWORD, process.env.BTGT_SESSION_ENCRYPTION_KEY]) {
+  for (const secret of [readTimelyKey().apiKey, process.env.TIMELY_API_KEY, process.env.APP_SECRET, process.env.CRON_SECRET, process.env.BTGT_USERNAME, process.env.BTGT_PASSWORD, process.env.BTGT_SESSION_ENCRYPTION_KEY]) {
     if (secret && secret.length >= 6) out = out.split(secret).join("[REDACTED]");
   }
   return out
@@ -72,13 +75,22 @@ export function validateEnv(): EnvIssue[] {
   // http:// is accepted only for a loopback address (local test of the production build).
   if (prod && !/^https:\/\//.test(appConfig().appUrl) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(appConfig().appUrl)) err("Production орчинд APP_URL нь https:// хаяг байх ёстой");
   const t = timelyEnv();
+  if (t.keySource !== "env" && !t.apiKey) issues.push({ level: "warn", message: "timely.local.json файлын apiKey утгыг шалгана уу." });
   if (t.apiKey && !t.apiKey.startsWith("timely_sk_")) issues.push({ level: "warn", message: "TIMELY_API_KEY нь timely_sk_ угтвартай байх ёстой" });
   if (t.automationEnabled && !t.notificationsEnabled) issues.push({ level: "warn", message: "TIMELY_AUTOMATION_ENABLED=true боловч TIMELY_NOTIFICATIONS_ENABLED=false: сануулга зөвхөн бүртгэгдэнэ" });
   if (prod && process.env.SEED_DEMO_PASSWORD) issues.push({ level: "warn", message: "Production орчинд SEED_DEMO_PASSWORD хэрэггүй — устгана уу" });
   if (t.notificationsEnabled && !t.apiKey) issues.push({ level: "warn", message: "TIMELY_NOTIFICATIONS_ENABLED=true боловч TIMELY_API_KEY хоосон" });
   const btgtKey = process.env.BTGT_SESSION_ENCRYPTION_KEY || "";
   if (btgtKey && btgtKey.length < 16) issues.push({ level: "warn", message: "BTGT_SESSION_ENCRYPTION_KEY 16-аас дээш тэмдэгт байх ёстой (богино бол BTGT сесс хадгалагдахгүй)" });
-  if (process.env.BTGT_BASE_URL && !/^https:\/\//.test(process.env.BTGT_BASE_URL)) err("BTGT_BASE_URL нь https:// хаяг байх ёстой");
+  // Form URL and input names are discovered during login.
+  if (process.env.BTGT_BASE_URL) {
+    try {
+      const url = new URL(process.env.BTGT_BASE_URL);
+      if (url.origin !== "https://app.gps.mn" || url.username || url.password) err("BTGT_BASE_URL нь https://app.gps.mn серверийн хаяг байх ёстой");
+    } catch {
+      err("BTGT_BASE_URL буруу байна");
+    }
+  }
   const legacy = LEGACY_VARS.filter((k) => process.env[k] !== undefined && process.env[k] !== "");
   if (legacy.length) issues.push({ level: "warn", message: `Ашиглагдахаа больсон хувьсагчид (устгаж болно): ${legacy.join(", ")}` });
   return issues;

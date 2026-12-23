@@ -1,7 +1,6 @@
 // Authenticated encryption (AES-256-GCM) for the persisted BTGT session.
 // The key comes from BTGT_SESSION_ENCRYPTION_KEY (outside the database); any
-// passphrase is stretched to 32 bytes with scrypt. Without a key the session is
-// simply not persisted (each cron run logs in again).
+// passphrase is stretched to 32 bytes with scrypt.
 import crypto from "crypto";
 
 const VERSION = "v1";

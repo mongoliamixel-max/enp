@@ -37,7 +37,7 @@ async function seed() {
   await createSyncJob({ from: "2026-12-20", to: "2026-12-21", now: NOW });
   const src = new FakeSource();
   for (let i = 0; i < 10; i++) {
-    const r = await runSyncBatch({ source: src, maxRequests: 50, now: NOW, ignoreSwitch: true });
+    const r = await runSyncBatch({ source: src, maxRequests: 50, now: NOW });
     if (r.jobStatus !== "RUNNING") break;
   }
   const zone = await prisma.btgtSalesChannel.findUniqueOrThrow({ where: { code: "ZONE" } });
@@ -50,10 +50,19 @@ async function seed() {
   return { zone, chain };
 }
 
-const F = (extra: Record<string, string> = {}) => parseFilters({ from: "2026-12-01", to: "2026-12-23", ...extra }, "AUTO", NOW);
+const F = (extra: Record<string, string> = {}) => parseFilters({ from: "2026-12-01", to: "2026-12-23", ...extra }, "AUTO");
 
 describe("Борлуулалтын шинжилгээ", () => {
   beforeEach(resetDb);
+
+  it("includes all imported dates by default and supports one-sided date filters", async () => {
+    await seed();
+    const all = parseFilters({});
+    expect(all).toMatchObject({ from: "", to: "" });
+    expect((await salesSummary(all)).invoices).toBe(2);
+    expect((await salesSummary(parseFilters({ to: "2025-12-31" }))).invoices).toBe(0);
+    expect((await salesSummary(parseFilters({ from: "2027-01-01" }))).invoices).toBe(0);
+  });
 
   it("ерөнхий үзүүлэлт: тусдаа дүнгүүд, цэвэр борлуулалт, бүрэн байдал", async () => {
     await seed();

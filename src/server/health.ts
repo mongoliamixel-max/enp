@@ -2,7 +2,7 @@
 import { prisma } from "@/server/db";
 import { timelyEnv } from "@/server/env";
 import { getSettings } from "@/server/settings";
-import { grantedScopes, isMock, notificationsLive, REQUIRED_SCOPES } from "@/server/timely/service";
+import { scopesCurrent, grantedScopes, isMock, notificationsLive, REQUIRED_SCOPES } from "@/server/timely/service";
 
 export type Alert = { level: "warning" | "error"; text: string; href?: string };
 
@@ -27,8 +27,8 @@ export async function systemHealth(now = new Date()) {
 
   const alerts: Alert[] = [];
   if (isMock()) alerts.push({ level: "warning", text: "Timely API түлхүүр тохируулаагүй тул туршилтын (MOCK) горимд ажиллаж байна.", href: "/management/timely" });
-  if (!isMock() && !s["timely.scopesCheckedAt"]) alerts.push({ level: "warning", text: "Timely холболтыг одоогоор шалгаагүй байна.", href: "/management/timely" });
-  if (missingScopes.length && s["timely.scopesCheckedAt"]) alerts.push({ level: "warning", text: `Timely түлхүүрт дутуу эрх: ${missingScopes.join(", ")}.`, href: "/management/timely" });
+  if (!isMock() && !scopesCurrent(s)) alerts.push({ level: "warning", text: "Timely холболтыг одоогоор шалгаагүй байна.", href: "/management/timely" });
+  if (missingScopes.length && scopesCurrent(s)) alerts.push({ level: "warning", text: `Timely түлхүүрт дутуу эрх: ${missingScopes.join(", ")}.`, href: "/management/timely" });
   if (pausedUntil && s["timely.notifyPauseReason"] === "QUOTA") alerts.push({ level: "error", text: "Timely-н өдрийн мэдэгдлийн квот дууссан. Шинэчлэгдэх хүртэл илгээхгүй.", href: "/management/timely" });
   if (pausedUntil && s["timely.notifyPauseReason"] === "AUTH") alerts.push({ level: "error", text: "Timely нэвтрэлт/эрхийн алдааны улмаас мэдэгдлийн дараалал зогссон.", href: "/management/timely" });
   if (cronAgeMin === null) alerts.push({ level: "warning", text: "Товлосон ажил (cron) одоогоор нэг ч удаа ажиллаагүй.", href: "/management/settings" });

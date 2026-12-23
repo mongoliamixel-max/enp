@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/server/db";
 import { getSettings } from "@/server/settings";
-import { btgtEnv, maskUsername, missingConfig } from "@/server/btgt/config";
+import { btgtEnv, missingConfig } from "@/server/btgt/config";
 import { CLASSIFICATION_MODES, MODE_LABELS } from "@/server/btgt/classify";
 import { ubDayKey, formatDateTime } from "@/lib/format";
 import {
@@ -120,11 +120,11 @@ export async function SettingsTab({ sp }: { sp: SP }) {
           <Row label="Төлөв">
             <Badge variant={st.variant}>{st.label}</Badge>
           </Row>
-          <Row label="BTGT сервер">{env.baseUrl}</Row>
-          <Row label="Нэвтрэх нэр">{env.username ? maskUsername(env.username) : <span className="text-destructive">Тохируулаагүй</span>}</Row>
+          <Row label="BTGT сервер">{URL.canParse(env.baseUrl) ? new URL(env.baseUrl).origin : "Хаяг буруу"}</Row>
+          <Row label="Нэвтрэх нэр">{env.username ? "Тохируулсан" : <span className="text-destructive">Тохируулаагүй</span>}</Row>
           <Row label="Нууц үг">{env.password ? "Серверийн орчны хувьсагчид хадгалагдсан" : <span className="text-destructive">Тохируулаагүй</span>}</Row>
-          <Row label="Нэвтрэх хуудас / талбар">{env.loginUrl ? `${env.loginUrl} · ${env.usernameField || "?"} / ${env.passwordField || "?"}` : <span className="text-destructive">BTGT_LOGIN_URL тохируулаагүй</span>}</Row>
-          <Row label="Сесс хадгалах">{env.sessionKey.length >= 16 ? "Шифрлэгдсэн (AES-256-GCM)" : "Хадгалахгүй — таталт бүрт нэвтэрнэ"}</Row>
+          <Row label="Нэвтрэх форм">{env.loginUrl || env.usernameOverride || env.passwordOverride ? "Гараар заасан тохиргоог ашиглана" : "Хаяг, талбаруудыг автоматаар танина"}</Row>
+          <Row label="Сесс хадгалах">{env.sessionKey.length >= 16 ? "Шифрлэгдсэн (AES-256-GCM)" : "16-аас доошгүй тэмдэгттэй түлхүүр шаардлагатай"}</Row>
           <Row label="Сүүлд амжилттай нэвтэрсэн">{formatDateTime(conn?.lastLoginAt)}</Row>
           <Row label="Сүүлд шалгасан">{formatDateTime(conn?.lastCheckAt)}</Row>
           <Row label="Сүүлд амжилттай таталт">{formatDateTime(conn?.lastSyncAt)}{conn?.syncedThrough ? ` (${conn.syncedThrough} хүртэл)` : ""}</Row>
@@ -132,7 +132,7 @@ export async function SettingsTab({ sp }: { sp: SP }) {
       </Card>
       {missing.length > 0 && (
         <Alert variant="warning" className="mt-3">
-          Серверийн орчны хувьсагч дутуу: {missing.join(", ")}. Нэвтрэх хаяг, талбарын нэрийг BTGT-ийн бодит нэвтрэх формоос баталгаажуулж тохируулна (таамаглахгүй). <code>npm run btgt:check</code> нь формын талбаруудын нэрийг харуулна.
+          Серверийн орчны хувьсагч дутуу: {missing.join(", ")}. Формыг танихгүй үед л BTGT_LOGIN_URL, BTGT_USERNAME_FIELD, BTGT_PASSWORD_FIELD тохируулна.
         </Alert>
       )}
       {conn?.lastError && <Alert variant="error" className="mt-3">Сүүлийн алдаа: {conn.lastError}</Alert>}
@@ -142,7 +142,7 @@ export async function SettingsTab({ sp }: { sp: SP }) {
             Холболт шалгах
           </SubmitButton>
         </ActionForm>
-        {conn?.status !== "CONNECTED" ? (
+        {!conn || conn.status === "DISCONNECTED" ? (
           <ActionForm action={btgtConnectAction}>
             <SubmitButton size="sm" pendingText="Холбогдож байна…">
               Холбох
@@ -151,13 +151,6 @@ export async function SettingsTab({ sp }: { sp: SP }) {
         ) : (
           <ActionForm action={btgtReconnectAction}>
             <SubmitButton variant="outline" size="sm" pendingText="Холбогдож байна…">
-              Дахин холбох
-            </SubmitButton>
-          </ActionForm>
-        )}
-        {conn?.status === "ERROR" && (
-          <ActionForm action={btgtReconnectAction}>
-            <SubmitButton variant="outline" size="sm">
               Дахин холбох
             </SubmitButton>
           </ActionForm>
@@ -176,7 +169,7 @@ export async function SettingsTab({ sp }: { sp: SP }) {
       <SectionTitle>Автомат таталт ба тайлангийн горим</SectionTitle>
       <Card className="p-4">
         <ActionForm action={btgtSaveSettingsAction} className="space-y-4">
-          <Switch name="autoEnabled" defaultChecked={s["btgt.autoEnabled"] === "true"} label="Автомат шинэчлэл" description={env.syncEnabled ? "Cron ажиллах бүрт сүүлийн өдрүүдийг шинэчилнэ (хамгийн ихдээ 7 хоног). Түүхэн датаг автоматаар татахгүй." : "Серверт BTGT_SYNC_ENABLED=false тул асахгүй."} />
+          <Switch name="autoEnabled" defaultChecked={s["btgt.autoEnabled"] === "true"} label="Автомат шинэчлэл" description="Холбогдсон үед сонгосон давтамжаар сүүлийн өдрүүдийн мэдээллийг GPS.mn-ээс уншиж шинэчилнэ. Нэг удаад хамгийн ихдээ 7 хоногийн мэдээлэл татна." />
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="Давтамж (минут)" htmlFor="btgt-interval" hint="15–1440">
               <Input id="btgt-interval" name="intervalMinutes" type="number" min={15} max={1440} defaultValue={s["btgt.intervalMinutes"]} />
@@ -452,7 +445,7 @@ export async function SettingsTab({ sp }: { sp: SP }) {
               ))}
             </TBody>
           </Table>
-          <Pagination page={cpage} pages={Math.max(1, Math.ceil(customerCount / CPAGE))} total={customerCount} base={cBase} />
+          <Pagination showTotal={false} page={cpage} pages={Math.max(1, Math.ceil(customerCount / CPAGE))} total={customerCount} base={cBase} />
           <ActionForm action={btgtAssignCustomersAction} id="bulk-customers">
           <Card className="mt-3 space-y-3 p-4">
             <p className="text-[15px] font-semibold">Сонгосон харилцагчдыг сувагт хуваарилах</p>

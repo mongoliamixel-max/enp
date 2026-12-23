@@ -20,9 +20,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   ]);
   const detail = [me?.department?.name, me?.position].filter(Boolean).join(" · ");
   return (
-    <div className="min-h-dvh lg:pl-64">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-border bg-white lg:flex">
-        <Link href="/" aria-label="Нүүр" className="flex h-16 shrink-0 items-center px-6">
+    <div className="min-h-dvh lg:pl-56">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-56 flex-col border-r border-border bg-white lg:flex">
+        <Link href="/" aria-label="Нүүр" className="flex h-14 shrink-0 items-center px-6">
           <Logo height={32} />
         </Link>
         <div className="min-h-0 flex-1 pt-2">
@@ -38,7 +38,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
       </header>
 
-      <main className="mx-auto max-w-2xl px-4 pb-[calc(96px+env(safe-area-inset-bottom))] pt-4 lg:max-w-5xl lg:px-8 lg:pb-10 lg:pt-8">{children}</main>
+      <main className="mx-auto max-w-2xl px-3 text-sm pb-[calc(96px+env(safe-area-inset-bottom))] pt-3 lg:max-w-6xl lg:px-5 lg:pb-8 lg:pt-4">{children}</main>
       <div className="lg:hidden">
         <BottomNav badges={{ requests: pendingRequests }} />
       </div>

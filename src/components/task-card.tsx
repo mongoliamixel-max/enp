@@ -20,17 +20,17 @@ export function MyTaskCard({
   const status = isAssigneeStatus(a.status) ? a.status : "NEW";
   const open = (OPEN_STATUSES as readonly string[]).includes(a.status) && a.task.status === "ACTIVE";
   return (
-    <Card className={cn("p-4", overdue && "border-destructive/40")}>
+    <Card className={cn("p-3", overdue && "border-destructive/40")}>
       <Link href={`/tasks/${a.task.id}`} className="block">
         <div className="flex items-start justify-between gap-3">
-          <h3 className="text-[17px] font-semibold leading-snug">{a.task.title}</h3>
+          <h3 className="text-[15px] font-semibold leading-snug">{a.task.title}</h3>
           <StatusBadge status={a.status} />
         </div>
-        <p className={cn("mt-1 text-[15px]", overdue ? "font-semibold text-destructive" : "text-muted-foreground")}>
+        <p className={cn("mt-1 text-[13px]", overdue ? "font-semibold text-destructive" : "text-muted-foreground")}>
           {overdue ? "Хугацаа хэтэрсэн · " : ""}
           {formatDue(a.dueAt)}
         </p>
-        <p className="mt-0.5 text-[15px] text-muted-foreground">Өгсөн: {shortName(a.task.creator)}</p>
+        <p className="mt-0.5 text-[13px] text-muted-foreground">Өгсөн: {shortName(a.task.creator)}</p>
       </Link>
       {open && (
         <div className="mt-3">
@@ -54,18 +54,18 @@ export function ManagedTaskCard({
   const names = people.map((p) => shortName(p.employee));
   return (
     <Link href={`/tasks/${t.id}`} className="block">
-      <Card className={cn("p-4", overdue && "border-destructive/40")}>
+      <Card className={cn("p-3", overdue && "border-destructive/40")}>
         <div className="flex items-start justify-between gap-3">
-          <h3 className="text-[17px] font-semibold leading-snug">{t.title}</h3>
+          <h3 className="text-[15px] font-semibold leading-snug">{t.title}</h3>
           {t.status === "CANCELLED" ? <StatusBadge status="CANCELLED" /> : overdue ? <OverdueBadge /> : toReview ? <StatusBadge status="DONE" /> : null}
         </div>
-        <p className="mt-1 text-[15px] text-muted-foreground">{formatDue(t.deadline)}</p>
-        <p className="mt-0.5 truncate text-[15px] text-muted-foreground">
+        <p className="mt-1 text-[13px] text-muted-foreground">{formatDue(t.deadline)}</p>
+        <p className="mt-0.5 truncate text-[13px] text-muted-foreground">
           {names.slice(0, 3).join(", ")}
           {names.length > 3 ? ` +${names.length - 3}` : ""}
         </p>
         {t.status !== "CANCELLED" && (
-          <p className="mt-2 text-[15px] font-semibold">
+          <p className="mt-2 text-[13px] font-semibold">
             {done}/{people.length} дууссан{toReview ? <span className="text-primary"> · {toReview} хянах</span> : null}
           </p>
         )}

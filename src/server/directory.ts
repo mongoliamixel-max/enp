@@ -15,7 +15,8 @@ import { isMock } from "@/server/timely/service";
 
 export type PickerPurpose = "assign" | "notify" | "manager" | "automation";
 
-export type PickerPerson = { id: string; name: string; department: string | null; departmentId: string | null; position: string | null };
+export type { SearchPerson as PickerPerson } from "@/lib/employee-search";
+import type { SearchPerson as PickerPerson } from "@/lib/employee-search";
 
 async function baseWhere(): Promise<Prisma.EmployeeWhereInput> {
   const s = await getSettings();
@@ -57,11 +58,11 @@ export async function pickerPeople(actor: Actor, purpose: PickerPurpose): Promis
   if (!where) return [];
   const rows = await prisma.employee.findMany({
     where,
-    select: { id: true, fullName: true, position: true, departmentId: true, department: { select: { name: true } } },
+    select: { id: true, fullName: true, phone: purpose === "notify", position: true, departmentId: true, department: { select: { name: true } } },
     orderBy: [{ fullName: "asc" }],
     take: 2000,
   });
-  return rows.map((r) => ({ id: r.id, name: r.fullName, department: r.department?.name ?? null, departmentId: r.departmentId, position: r.position }));
+  return rows.map((r) => ({ id: r.id, name: r.fullName, ...(purpose === "notify" ? { phone: r.phone } : {}), department: r.department?.name ?? null, departmentId: r.departmentId, position: r.position }));
 }
 
 /** Keep only the ids the actor may select for this purpose (used on every submit). */

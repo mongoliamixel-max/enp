@@ -99,7 +99,7 @@ export async function runJobs(opts: JobOptions = {}): Promise<JobResult> {
       return { status: "SKIPPED" };
     });
     // BTGT sales sync: its own lock and a bounded number of upstream requests per run.
-    await step(steps, errors, "btgtSync", () => scheduledBtgtSync(now, { dryRun }));
+    await step(steps, errors, "btgtSync", () => scheduledBtgtSync(now, { dryRun, continuous: trigger === "WEB" }));
     await step(steps, errors, "deadlineReminders", async () => (dryRun ? { skipped: "dry-run" } : { queued: await queueDeadlineReminders(now) }));
     await step(steps, errors, "outbox", async () => (dryRun ? { skipped: "dry-run" } : dispatchNotifications(new Date())));
     const status = errors.length === 0 ? "SUCCESS" : errors.length >= 5 ? "FAILED" : "PARTIAL";

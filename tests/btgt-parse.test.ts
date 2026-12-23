@@ -26,7 +26,7 @@ function setEnv() {
   process.env.BTGT_USERNAME_FIELD = "user_name";
   process.env.BTGT_PASSWORD_FIELD = "user_pass";
   process.env.BTGT_REQUEST_DELAY_MS = "0";
-  process.env.BTGT_SESSION_ENCRYPTION_KEY = "";
+  process.env.BTGT_SESSION_ENCRYPTION_KEY = "test-only-session-key";
 }
 
 describe("BTGT тоо задлах", () => {
@@ -179,11 +179,11 @@ describe("Зөвшөөрөгдсөн хаяг (SSRF / зөвхөн унших)",
 
 /** A tiny fake BTGT server for the HTTP layer. */
 function fakeServer(routes: Record<string, (init: RequestInit, url: URL) => Response>) {
-  const calls: { url: string; method: string; cookie: string; body: string }[] = [];
+  const calls: { url: string; method: string; cookie: string; ajax?: string; origin?: string; body: string }[] = [];
   const impl: FetchImpl = async (u, init) => {
     const url = new URL(u);
     const h = (init.headers ?? {}) as Record<string, string>;
-    calls.push({ url: url.pathname, method: init.method ?? "GET", cookie: h.Cookie ?? "", body: String(init.body ?? "") });
+    calls.push({ url: url.pathname, method: init.method ?? "GET", cookie: h.Cookie ?? "", ajax: h["X-Requested-With"], origin: h.Origin, body: String(init.body ?? "") });
     const r = routes[`${init.method ?? "GET"} ${url.pathname}`];
     return r ? r(init, url) : new Response("not found", { status: 404 });
   };
@@ -194,6 +194,73 @@ const html = (body: string, headers: Record<string, string> = {}, status = 200) 
 
 describe("Cookie сесс ба чиглүүлэлт", () => {
   beforeEach(setEnv);
+
+  function automatic() {
+    delete process.env.BTGT_LOGIN_URL;
+    delete process.env.BTGT_USERNAME_FIELD;
+    delete process.env.BTGT_PASSWORD_FIELD;
+    return btgtEnv();
+  }
+
+  it("blocks data writes and never replays a search POST on redirect", async () => {
+    const path = "/index.php/home/index/ClosedOrderList";
+    const srv = fakeServer({
+      ["POST " + path]: () => new Response(null, { status: 307, headers: { Location: path } }),
+    });
+    const client = new BtgtClient(btgtEnv(), srv.impl, new CookieJar(), false);
+    await expect(client.http.request(path, { method: "POST", form: { save: "1" } })).rejects.toThrow();
+    expect(srv.calls).toHaveLength(0);
+    await expect(client.shipmentList("2026-12-22", "2026-12-22")).rejects.toThrow(/Чиглүүлэлтийг/);
+    expect(srv.calls).toHaveLength(1);
+  });
+
+  it("discovers the redirected form, retains hidden fields and sends only the login button", async () => {
+    const env = automatic();
+    expect(env).toMatchObject({ usernameField: "username", passwordField: "password" });
+    const srv = fakeServer({
+      "GET /": () => new Response(null, { status: 302, headers: { Location: "/account/start" } }),
+      "GET /account/start": () => html(`<form><input name="search"></form>
+        <form method="POST" action="check"><input type="hidden" name="_csrf" value="abc">
+        <input name="email" type="email"><input type="password" name="secret">
+        <button name="op" value="reset">Reset</button><button name="op" value="login">Login</button></form>`),
+      "POST /account/check": () => html("ok"),
+      "GET /index.php/home/index/ClosedOrderList": () => html(fx("closed-order-list.html")),
+    });
+    await new BtgtClient(env, srv.impl, undefined, false).login();
+    expect(Object.fromEntries(new URLSearchParams(srv.calls[2].body))).toEqual({
+      _csrf: "abc", email: env.username, secret: env.password, op: "login",
+    });
+  });
+
+  it("recognizes BTGT standalone inputs and the known AJAX payload", async () => {
+    const srv = fakeServer({
+      "GET /": () => html(`<input name=username><input type=password name=password>
+        <script>var status_page = '/index.php/ajax/index/login';
+        $.post(status_page ,{u:user,p:pass,a:alogin}, callback)</script>`),
+      "POST /index.php/ajax/index/login": () => html('{"success":1}'),
+      "GET /index.php/home/index/ClosedOrderList": () => html(fx("closed-order-list.html")),
+    });
+    await new BtgtClient(automatic(), srv.impl, undefined, false).login();
+    expect(srv.calls[1]).toMatchObject({ ajax: "XMLHttpRequest", origin: "https://app.gps.mn" });
+    expect(srv.calls[1].body).toBe("a=&u=test-user&p=test-pass-secret");
+  });
+
+  it("rejects a generic HTTP 200 after login", async () => {
+    const srv = fakeServer({
+      "GET /": () => html(fx("login.html")),
+      "POST /index.php/home/login/check": () => html("ok"),
+      "GET /index.php/home/index/ClosedOrderList": () => html("<p>denied</p>"),
+    });
+    await expect(new BtgtClient(automatic(), srv.impl, undefined, false).login()).rejects.toThrow(/closeList/);
+  });
+
+  it.each(['action="https://other.example/login"', 'method="get"', 'id="mfa"'])("stops before sending credentials for %s", async (attr) => {
+    const srv = fakeServer({ "GET /": () => html(`<form ${attr}><input name="u"><input type="password" name="p"></form>`) });
+    const env = automatic();
+    env.allowedHosts.push("other.example");
+    await expect(new BtgtClient(env, srv.impl, undefined, false).login()).rejects.toThrow();
+    expect(srv.calls).toHaveLength(1);
+  });
 
   it("Set-Cookie-г хадгалж, зөвхөн тохирох хаяг руу илгээнэ; чиглүүлэлтийг шалгана", async () => {
     const srv = fakeServer({
@@ -240,6 +307,7 @@ describe("Cookie сесс ба чиглүүлэлт", () => {
     let logins = 0;
     let served = 0;
     const srv = fakeServer({
+      "GET /index.php/home/index/ClosedOrderList": () => html(fx("closed-order-list.html")),
       "GET /index.php/home/login": () => html(fx("login.html")),
       "POST /index.php/home/login/check": () => {
         logins++;
@@ -339,7 +407,7 @@ describe("Сувгийн ангилал (цэвэр логик)", () => {
     ]);
     expect(validateRange("2026-12-10", "2026-12-01", "2026-12-23")).toMatch(/Эхлэх/);
     expect(validateRange("2026-12-01", "2026-12-30", "2026-12-23")).toMatch(/Ирээдүйн/);
-    expect(validateRange("2024-01-01", "2026-12-01", "2026-12-23")).toMatch(/хоногоос/);
+    expect(validateRange("2024-01-01", "2026-12-01", "2026-12-23")).toBeNull();
     expect(validateRange("2026-12-01", "2026-12-23", "2026-12-23")).toBeNull();
   });
 });

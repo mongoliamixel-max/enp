@@ -26,11 +26,22 @@ export function hashCode(code: string): string {
   return crypto.createHmac("sha256", hashingSecret()).update(normalizeCode(code)).digest("hex");
 }
 
+function timelyLogin(employee: { dataSource: string; phone: string | null }) {
+  if (employee.dataSource !== "TIMELY") return null;
+  const phone = normalizePhone(employee.phone);
+  return phone?.length === 8 ? phone : null;
+}
+
 /** Issue a new code (revokes earlier unused ones). ACTIVATE for new accounts, RESET for a forgotten password. */
 export async function issueActivationCode(employeeId: string, actorId: string): Promise<{ code: string; purpose: "ACTIVATE" | "RESET"; expiresAt: Date }> {
   const emp = await prisma.employee.findUnique({ where: { id: employeeId } });
   if (!emp) throw new DomainError("Ажилтан олдсонгүй.");
   if (!emp.isActive || emp.employmentStatus !== "ACTIVE") throw new DomainError("Хандалт хаагдсан ажилтанд код үүсгэх боломжгүй.");
+  const phone = timelyLogin(emp);
+  if (emp.dataSource === "TIMELY" && !phone) throw new DomainError("Timely дээрх утасны дугаарыг шалгана уу.");
+  if (phone && await prisma.employee.findFirst({ where: { NOT: { id: employeeId }, OR: [{ phone }, { loginName: phone }, { email: phone }] } })) {
+    throw new DomainError("Утасны дугаар давхардсан байна. Бүртгэлийг шалгана уу.");
+  }
   const purpose = emp.passwordHash ? "RESET" : "ACTIVATE";
   const expiresAt = new Date(Date.now() + ACTIVATION_TTL_MS);
   await revokeCodes(employeeId, "REPLACED");
@@ -60,6 +71,7 @@ async function findValid(code: string, now: Date) {
   if (normalizeCode(code).length !== 8) return null;
   const inv = await prisma.employeeInvitation.findUnique({ where: { codeHash: hashCode(code) }, include: { employee: true } });
   if (!inv || inv.usedAt || inv.revokedAt || inv.expiresAt <= now) return null;
+  if (inv.employee.dataSource === "TIMELY" && !timelyLogin(inv.employee)) return null;
   if (!inv.employee.isActive || inv.employee.employmentStatus !== "ACTIVE") return null;
   if (!["ACTIVATE", "RESET"].includes(inv.purpose)) return null;
   return inv;
@@ -73,7 +85,8 @@ export async function checkActivationCode(code: string, now = new Date()) {
     ok: true as const,
     firstName: inv.employee.firstName ?? inv.employee.fullName,
     purpose: inv.purpose as "ACTIVATE" | "RESET",
-    suggestedLogin: inv.employee.loginName ?? normalizePhone(inv.employee.phone) ?? "",
+    phoneLogin: inv.employee.dataSource === "TIMELY",
+    suggestedLogin: timelyLogin(inv.employee) ?? inv.employee.loginName ?? normalizePhone(inv.employee.phone) ?? "",
   };
 }
 
@@ -85,6 +98,9 @@ export async function completeActivation(
   const inv = await findValid(input.code, now);
   if (!inv) return { ok: false, message: INVALID };
   const login = normalizeLogin(input.loginName);
+  const phone = timelyLogin(inv.employee);
+  if (phone && login !== phone) return { ok: false, message: "Timely-д бүртгэлтэй дугаараа ашиглана уу." };
+  if (phone && normalizeCode(input.password) === normalizeCode(input.code)) return { ok: false, message: "Түр нууц үгээс өөр нууц үг сонгоно уу." };
   if (!/^[a-z0-9._@-]{3,40}$/.test(login)) {
     return { ok: false, message: "Нэвтрэх нэр 3–40 тэмдэгт, латин үсэг, тоо, цэг, зураас байж болно." };
   }

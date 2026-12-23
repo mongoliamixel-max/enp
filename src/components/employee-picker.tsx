@@ -12,7 +12,9 @@ import { Icon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-export type PickPerson = { id: string; name: string; department: string | null; departmentId: string | null; position: string | null };
+import { searchPeople, type SearchPerson } from "@/lib/employee-search";
+
+export type PickPerson = SearchPerson;
 
 const RENDER_LIMIT = 300;
 
@@ -27,8 +29,6 @@ function useIsDesktop() {
     () => true,
   );
 }
-
-const norm = (s: string) => s.toLocaleLowerCase("mn").normalize("NFC");
 
 export function EmployeePicker({
   name,
@@ -72,10 +72,8 @@ export function EmployeePicker({
     return [...m].map(([value, text]) => ({ value, text })).sort((a, b) => a.text.localeCompare(b.text, "mn"));
   }, [people]);
 
-  const filtered = useMemo(() => {
-    const s = norm(q.trim());
-    return people.filter((p) => (!dept || p.departmentId === dept) && (!s || norm(`${p.name} ${p.department ?? ""} ${p.position ?? ""}`).includes(s)));
-  }, [people, q, dept]);
+  const phoneSearch = people.some(p => Boolean(p.phone));
+  const filtered = useMemo(() => searchPeople(people, q, dept), [people, q, dept]);
   const shown = filtered.slice(0, RENDER_LIMIT);
 
   const commit = useCallback(
@@ -169,15 +167,15 @@ export function EmployeePicker({
             aria-expanded="true"
             aria-controls={listId}
             aria-activedescendant={shown[active] ? `${id}-opt-${shown[active].id}` : undefined}
-            aria-label="Нэрээр хайх"
+            aria-label={phoneSearch ? "Утасны дугаар эсвэл нэрээр хайх" : "Нэрээр хайх"}
             value={q}
             onChange={(e) => {
               setQ(e.target.value);
               setActive(0);
             }}
             onKeyDown={onSearchKey}
-            placeholder="Нэр, хэлтэс, албан тушаалаар хайх"
-            className="min-h-12 w-full rounded-[var(--radius-md)] border border-input bg-white pl-10 pr-3 text-base focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+            placeholder={phoneSearch ? "Утасны дугаар, нэр, хэлтэс, албан тушаал" : "Нэр, хэлтэс, албан тушаалаар хайх"}
+            className="min-h-11 md:min-h-9 w-full rounded-[var(--radius-md)] border border-input bg-white pl-10 pr-3 text-base focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
           />
         </div>
         {departments.length > 1 && (
@@ -188,7 +186,7 @@ export function EmployeePicker({
               setActive(0);
             }}
             aria-label="Хэлтсээр шүүх"
-            className="min-h-11 w-full rounded-[var(--radius-md)] border border-input bg-white px-3 text-[15px]"
+            className="min-h-11 w-full rounded-[var(--radius-md)] border border-input bg-white px-3 text-sm"
           >
             <option value="">Бүх хэлтэс</option>
             {departments.map((d) => (
@@ -232,19 +230,19 @@ export function EmployeePicker({
               aria-selected={on}
               onClick={() => toggle(p.id)}
               onMouseEnter={() => setActive(i)}
-              className={cn("flex min-h-14 cursor-pointer items-center gap-3 px-4 py-2", i === active && "bg-muted", on && "bg-primary-soft")}
+              className={cn("flex min-h-11 cursor-pointer items-center gap-2 px-3 py-1 text-[13px]", i === active && "bg-muted", on && "bg-primary-soft")}
             >
-              <span className={cn("flex h-6 w-6 shrink-0 items-center justify-center border-2", multiple ? "rounded-[6px]" : "rounded-full", on ? "border-primary bg-primary text-white" : "border-[#bdbdbd] bg-white")} aria-hidden>
+              <span className={cn("flex h-5 w-5 shrink-0 items-center justify-center border-2", multiple ? "rounded-[6px]" : "rounded-full", on ? "border-primary bg-primary text-white" : "border-[#bdbdbd] bg-white")} aria-hidden>
                 {on && <Icon name="check" size={14} strokeWidth={3.5} />}
               </span>
               <span className="min-w-0">
-                <span className="block font-semibold">{p.name}</span>
-                {(p.department || p.position) && <span className="block truncate text-sm text-muted-foreground">{[p.department, p.position].filter(Boolean).join(" · ")}</span>}
+                <span className="block font-semibold">{p.name}{p.phone && <span className="ml-2 text-sm font-normal tabular-nums">{p.phone}</span>}</span>
+                {(p.department || p.position) && <span className="block truncate text-xs text-muted-foreground">{[p.department, p.position].filter(Boolean).join(" · ")}</span>}
               </span>
             </li>
           );
         })}
-        {!shown.length && <li className="px-4 py-6 text-center text-[15px] text-muted-foreground">{people.length ? "Илэрц олдсонгүй." : emptyText}</li>}
+        {!shown.length && <li className="px-4 py-6 text-center text-sm text-muted-foreground">{people.length ? "Илэрц олдсонгүй." : emptyText}</li>}
         {filtered.length > RENDER_LIMIT && <li className="px-4 py-3 text-center text-sm text-muted-foreground">Эхний {RENDER_LIMIT}-г харуулж байна. Хайлтаа нарийсгана уу.</li>}
       </ul>
       {multiple && (
@@ -265,7 +263,7 @@ export function EmployeePicker({
   return (
     <div ref={wrapRef} className="relative">
       <div className="mb-1.5 flex items-baseline justify-between gap-2">
-        <span id={`${id}-label`} className="text-[15px] font-semibold">
+        <span id={`${id}-label`} className="text-sm font-semibold">
           {label}
         </span>
         {multiple && <span className="text-sm text-muted-foreground">{selected.length} сонгосон</span>}
@@ -291,7 +289,7 @@ export function EmployeePicker({
         <ul className="mt-2 flex flex-wrap gap-2" aria-label="Сонгосон ажилтнууд">
           {chips.slice(0, 30).map((p) => (
             <li key={p.id} className="inline-flex min-h-9 items-center gap-1 rounded-full border border-primary/30 bg-primary-soft py-1 pl-3 pr-1 text-[14px] font-semibold text-primary">
-              {p.name}
+              {p.name}{p.phone && ` · ${p.phone}`}
               <button type="button" onClick={() => commit(selected.filter((x) => x !== p.id))} className="inline-flex h-7 w-7 items-center justify-center rounded-full hover:bg-white" aria-label={`${p.name}-г хасах`}>
                 <Icon name="close" size={14} strokeWidth={2.4} />
               </button>

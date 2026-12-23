@@ -72,10 +72,10 @@ export default async function PermissionsPage() {
           {people.map((p) => {
             const roles = p.roles.map((r) => r.role.code);
             return (
-              <Link key={p.id} href={`/management/employees/${p.id}`} className="flex flex-col gap-1 px-4 py-3 hover:bg-muted/50 sm:flex-row sm:items-center sm:justify-between">
+              <Link key={p.id} href={`/management/employees/${p.id}`} className="flex flex-col gap-1 px-3 py-2 hover:bg-muted/50 sm:flex-row sm:items-center sm:justify-between">
                 <span className="min-w-0">
                   <span className="block font-semibold">{p.fullName}</span>
-                  <span className="block text-sm text-muted-foreground">
+                  <span className="block text-[13px] text-muted-foreground">
                     {roles.includes("MANAGER") ? `Хэлтэс: ${p.managerScopes.map((s) => s.department.name).join(", ") || "тохируулаагүй"} · Шууд харьяа: ${p._count.reports}` : p.position ?? ""}
                   </span>
                 </span>

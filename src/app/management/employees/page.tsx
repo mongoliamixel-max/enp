@@ -39,8 +39,10 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
   if (sp.access === "DISABLED") and.push({ isActive: false, accessSuspended: false });
   if (and.length) where.AND = and;
 
-  const [total, departments, positions, settings, lastRun] = await Promise.all([
+  const [total, linked, pending, departments, positions, settings, lastRun] = await Promise.all([
     prisma.employee.count({ where }),
+    prisma.employee.count({ where: { AND: [where, { timelyEmployeeId: { not: null }, isTestParticipant: false, dataSource: { notIn: ["MOCK", "TEST"] } }] } }),
+    prisma.employee.count({ where: { AND: [where, { isActive: true, passwordHash: null }] } }),
     prisma.department.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
     prisma.employee.findMany({ where: { position: { not: null } }, distinct: ["position"], select: { position: true }, orderBy: { position: "asc" }, take: 200 }),
     getSettings(),
@@ -67,7 +69,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
       department: { select: { name: true } },
       roles: { select: { role: { select: { code: true } } } },
     },
-    orderBy: [{ isActive: "desc" }, { fullName: "asc" }],
+    orderBy: [{ isActive: "desc" }, { fullName: "asc" }, { id: "asc" }],
     skip: (page - 1) * PAGE_SIZE,
     take: PAGE_SIZE,
   });
@@ -101,7 +103,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
             </LinkButton>
             <ActionForm action={syncEmployeesAction} showSuccessInline>
               <SubmitButton size="sm" pendingText="Шинэчилж байна…">
-                Ажилтны мэдээлэл шинэчлэх
+                Timely-с шинэчлэх
               </SubmitButton>
             </ActionForm>
           </div>
@@ -126,12 +128,12 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
           {
             type: "select",
             name: "access",
-            label: "Апп хандалт",
+            label: "Аппын хандалт",
             value: sp.access ?? "",
             options: [
               { value: "", label: "Бүгд" },
               { value: "ACTIVE", label: "Идэвхтэй" },
-              { value: "PENDING", label: "Идэвхжүүлэх хүлээгдэж буй" },
+              { value: "PENDING", label: "Хүлээгдэж буй" },
               { value: "SUSPENDED", label: "Түр хаасан" },
               { value: "DISABLED", label: "Хаагдсан" },
             ],
@@ -143,6 +145,11 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
         <EmptyState title="Ажилтан олдсонгүй" text={activeFilters ? "Шүүлтүүрээ өөрчилнө үү." : "Timely-с ажилтны мэдээлэл шинэчлэх эсвэл гараар нэмнэ үү."} />
       ) : (
         <>
+          <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
+            <span>{activeFilters ? "Шүүлтэд таарсан" : "Нийт"} <strong>{total}</strong></span>
+            <span>Timely-тэй холбогдсон <strong>{linked}</strong></span>
+            <span>Идэвхжүүлэх хүлээлттэй <strong>{pending}</strong></span>
+          </div>
           <div className="hidden md:block">
             <Table>
               <THead>
@@ -151,8 +158,8 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
                   <TH>Хэлтэс</TH>
                   <TH>Албан тушаал</TH>
                   <TH>Эрх</TH>
-                  <TH>Timely</TH>
-                  <TH>Апп хандалт</TH>
+                  <TH>Ажлын төлөв</TH>
+                  <TH>Аппын хандалт</TH>
                 </TR>
               </THead>
               <TBody>
@@ -162,7 +169,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
                       <Link href={`/management/employees/${e.id}`} className="font-semibold text-foreground hover:text-primary hover:underline">
                         {e.fullName}
                       </Link>
-                      {!e.notificationsEnabled && <span className="block text-sm text-muted-foreground">Мэдэгдэл хаасан</span>}
+                      {!e.notificationsEnabled && <span className="block text-[13px] text-muted-foreground">Мэдэгдэл хаасан</span>}
                     </TD>
                     <TD>{e.department?.name ?? "—"}</TD>
                     <TD>{e.position ?? "—"}</TD>
@@ -170,28 +177,28 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
                       <Badge variant={e.role.variant}>{e.role.label}</Badge>
                     </TD>
                     <TD>
-                      <Badge variant={e.timely.variant}>{e.timely.label}</Badge>
+                      <Badge variant={e.timely.variant} title={e.timely.label}>{e.timely.variant === "success" ? e.timelyStatusLabel || "Ажиллаж буй" : e.timely.label.replace("Туршилтын бүртгэл", "Туршилт").replace("Timely-тэй холбогдоогүй", "Холбоогүй")}</Badge>
                     </TD>
                     <TD>
-                      <Badge variant={e.access.variant}>{e.access.label}</Badge>
+                      <Badge variant={e.access.variant} title={e.access.label}>{e.access.key === "PENDING" ? "Хүлээгдэж буй" : e.access.label}</Badge>
                     </TD>
                   </TR>
                 ))}
               </TBody>
             </Table>
           </div>
-          <div className="space-y-3 md:hidden">
+          <div className="space-y-2 md:hidden">
             {view.map((e) => (
               <Link key={e.id} href={`/management/employees/${e.id}`} className="block">
-                <Card className="p-4">
+                <Card className="p-3">
                   <div className="flex items-start justify-between gap-3">
                     <p className="min-w-0 font-semibold">{e.fullName}</p>
                     <Badge variant={e.role.variant}>{e.role.label}</Badge>
                   </div>
-                  <p className="text-[15px] text-muted-foreground">{[e.department?.name, e.position].filter(Boolean).join(" · ") || "—"}</p>
+                  <p className="text-[13px] text-muted-foreground">{[e.department?.name, e.position].filter(Boolean).join(" · ") || "—"}</p>
                   <div className="mt-2 flex flex-wrap gap-1.5">
-                    <Badge variant={e.timely.variant}>{e.timely.label}</Badge>
-                    <Badge variant={e.access.variant}>{e.access.label}</Badge>
+                    <Badge variant={e.timely.variant} title={e.timely.label}>{e.timely.variant === "success" ? e.timelyStatusLabel || "Ажиллаж буй" : e.timely.label.replace("Туршилтын бүртгэл", "Туршилт").replace("Timely-тэй холбогдоогүй", "Холбоогүй")}</Badge>
+                    <Badge variant={e.access.variant} title={e.access.label}>{e.access.key === "PENDING" ? "Хүлээгдэж буй" : e.access.label}</Badge>
                   </div>
                 </Card>
               </Link>
@@ -199,7 +206,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
           </div>
         </>
       )}
-      <Pagination page={page} pages={pages} total={total} base={base} />
+      <Pagination showTotal={false} page={page} pages={pages} total={total} base={base} />
     </>
   );
 }

@@ -37,7 +37,7 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
         href={it.href}
         onClick={onNavigate}
         aria-current={active ? "page" : undefined}
-        className={cn("flex min-h-11 items-center gap-3 rounded-[var(--radius-md)] px-3 text-[15px] font-semibold", active ? "bg-primary-soft text-primary" : "text-foreground hover:bg-muted")}
+        className={cn("flex min-h-11 lg:min-h-9 items-center gap-2 rounded-[var(--radius-md)] px-3 text-sm font-semibold", active ? "bg-primary-soft text-primary" : "text-foreground hover:bg-muted")}
       >
         <Icon name={it.icon} />
         {it.label}
@@ -46,10 +46,10 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
   };
   return (
     <div className="flex h-full flex-col">
-      <div className="flex-1 space-y-1 overflow-y-auto px-3">{ITEMS.map(link)}</div>
-      <div className="space-y-1 border-t border-border px-3 pt-3">
+      <div className="flex-1 space-y-0.5 overflow-y-auto px-3">{ITEMS.map(link)}</div>
+      <div className="space-y-0.5 border-t border-border px-3 pt-3">
         {link(TIMELY)}
-        <Link href="/" onClick={onNavigate} className="flex min-h-11 items-center gap-3 rounded-[var(--radius-md)] px-3 text-[15px] text-muted-foreground hover:bg-muted">
+        <Link href="/" onClick={onNavigate} className="flex min-h-11 lg:min-h-9 items-center gap-2 rounded-[var(--radius-md)] px-3 text-sm text-muted-foreground hover:bg-muted">
           <Icon name="back" />
           Ажлын апп руу буцах
         </Link>

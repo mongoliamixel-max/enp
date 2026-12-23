@@ -1,10 +1,11 @@
 // "Дата шинэчлэх": create a sync job (returns at once), watch progress,
-// cancel / retry, run one bounded batch manually, job history.
+// cancel / retry, job history.
 import { prisma } from "@/server/db";
-import { btgtEnv } from "@/server/btgt/config";
+import Link from "next/link";
+import { BASE } from "./ui";
 import { jobProgress } from "@/server/btgt/sync";
 import { ubDayKey, formatDateTime } from "@/lib/format";
-import { btgtCancelSyncAction, btgtJobProgressAction, btgtRetrySyncAction, btgtRunBatchAction, btgtStartSyncAction } from "@/app/actions/btgt";
+import { btgtCancelSyncAction, btgtJobProgressAction, btgtRetrySyncAction, btgtStartSyncAction } from "@/app/actions/btgt";
 import { Card, SectionTitle } from "@/components/ui/card";
 import { Alert } from "@/components/ui/alert";
 import { ActionForm, SubmitButton } from "@/components/ui/action-form";
@@ -13,7 +14,6 @@ import { Table, THead, TBody, TR, TH, TD } from "@/components/ui/table";
 import { JobStatusBadge, SyncProgress } from "./sync-progress";
 
 export async function SyncTab({ canSync }: { canSync: boolean }) {
-  const env = btgtEnv();
   const today = ubDayKey(new Date());
   const [conn, active, jobs] = await Promise.all([
     prisma.btgtConnection.findUnique({ where: { id: "default" } }),
@@ -21,33 +21,24 @@ export async function SyncTab({ canSync }: { canSync: boolean }) {
     prisma.btgtSyncJob.findMany({ orderBy: { createdAt: "desc" }, take: 15 }),
   ]);
   const progress = active ? await jobProgress(active.id) : null;
-  const weekAgo = new Date(Date.parse(`${today}T00:00:00Z`) - 6 * 86400_000).toISOString().slice(0, 10);
 
   return (
     <>
-      {!env.syncEnabled && <Alert variant="warning" className="mb-4">Серверт BTGT_SYNC_ENABLED=false байна: таталтын ажил үүсгэж болох ч BTGT-ээс юу ч татахгүй.</Alert>}
       {conn?.status !== "CONNECTED" && <Alert variant="warning" className="mb-4">BTGT холбогдоогүй байна. «Тохиргоо» хэсэгт «Холбох» дарсны дараа таталт ажиллана.</Alert>}
 
       <SectionTitle>Таталтын төлөв</SectionTitle>
-      <Card className="p-4">
+      <Card className="p-3">
         {progress ? (
           <>
             <SyncProgress initial={progress} poll={btgtJobProgressAction} />
-            {canSync && (
-              <div className="mt-4 flex flex-wrap gap-2">
-                <ActionForm action={btgtRunBatchAction}>
-                  <SubmitButton variant="outline" size="sm" pendingText="Татаж байна…">
-                    Нэг багц ажиллуулах ({env.batchSize} хүсэлт)
-                  </SubmitButton>
-                </ActionForm>
-                <ActionForm action={btgtCancelSyncAction}>
-                  <input type="hidden" name="jobId" value={progress.id} />
-                  <SubmitButton variant="ghost" size="sm">
-                    Цуцлах
-                  </SubmitButton>
-                </ActionForm>
-              </div>
-            )}
+            <div className="mt-2 flex flex-wrap items-center gap-3 border-t border-border pt-2 text-xs">
+              <span className="text-muted-foreground">Сонгосон хугацааг дуустал автоматаар татна. Давхардсан падааныг шинэчилнэ.</span>
+              <Link className="font-semibold text-primary hover:underline" href={`${BASE}?tab=invoices`}>Бүх падааныг харах →</Link>
+              {canSync && <ActionForm className="ml-auto" action={btgtCancelSyncAction}>
+                <input type="hidden" name="jobId" value={progress.id} />
+                <SubmitButton variant="link" size="sm">Цуцлах</SubmitButton>
+              </ActionForm>}
+            </div>
           </>
         ) : (
           <p className="text-[15px] text-muted-foreground">
@@ -59,22 +50,19 @@ export async function SyncTab({ canSync }: { canSync: boolean }) {
 
       {canSync && !progress && (
         <>
-          <SectionTitle>Шинэ таталт</SectionTitle>
-          <Card className="p-4">
-            <ActionForm action={btgtStartSyncAction} className="space-y-3">
-              <div className="grid gap-3 sm:grid-cols-2">
+          <SectionTitle>Түүхэн мэдээлэл нөхөж татах</SectionTitle>
+          <Card className="p-3">
+            <ActionForm action={btgtStartSyncAction} className="flex flex-wrap items-end gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <Field label="Эхлэх огноо" htmlFor="sync-from">
-                  <Input id="sync-from" name="from" type="date" defaultValue={weekAgo} max={today} required />
+                  <Input id="sync-from" name="from" type="date" max={today} required />
                 </Field>
                 <Field label="Дуусах огноо" htmlFor="sync-to">
                   <Input id="sync-to" name="to" type="date" defaultValue={today} max={today} required />
                 </Field>
               </div>
-              <p className="text-sm text-muted-foreground">
-                Ажил шууд үүсч, 7 хоногийн цонхоор хуваагдана. Татах ажлыг cron (<code>npm run jobs:run</code> эсвэл <code>npm run btgt:sync</code>) багцаар гүйцэтгэнэ — нэг хүсэлтэд
-                мянга мянган хуудас татахгүй. Түүхэн датаг богино хугацаагаар хэсэгчлэн татахыг зөвлөе (нэг удаад 366 хоног хүртэл).
-              </p>
-              <SubmitButton>Таталт эхлүүлэх</SubmitButton>
+              <SubmitButton size="sm">Нөхөж татах</SubmitButton>
+              <p className="text-xs text-muted-foreground">Эхний огноогоо нэг удаа сонгоно. Сервер бүх өдрийг дарааллаар татна.</p>
             </ActionForm>
           </Card>
         </>
