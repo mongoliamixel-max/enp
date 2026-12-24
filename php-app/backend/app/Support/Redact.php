@@ -29,6 +29,17 @@ final class Redact
         foreach ($secrets as $s) {
             $out = str_replace($s, '[REDACTED]', $out);
         }
-        return preg_replace('#mysql://[^\s@]+@#i', 'mysql://[REDACTED]@', $out) ?? $out;
+        $rules = [
+            '#mysql://[^\s@]+@#i' => 'mysql://[REDACTED]@',
+            '/timely_sk_[A-Za-z0-9_-]+/' => 'timely_sk_[REDACTED]',
+            '/Bearer\s+[A-Za-z0-9._-]{12,}/' => 'Bearer [REDACTED]',
+            '/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+/' => '[JWT_REDACTED]',
+            '/((?:set-)?cookie["\']?\s*[:=]\s*)[^\n]+/i' => '$1[REDACTED]',
+            '/((?:password|passwd|pwd)["\']?\s*[:=]\s*)[^\s&"\',}]+/i' => '$1[REDACTED]',
+        ];
+        foreach ($rules as $re => $rep) {
+            $out = preg_replace($re, $rep, $out) ?? $out;
+        }
+        return $out;
     }
 }

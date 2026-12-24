@@ -35,3 +35,6 @@ if ($bootstrap === null) {
 require $bootstrap;
 
 App\Kernel::create()->handle(App\Http\Request::fromGlobals())->send();
+// Notifications queued by this request are delivered after the response is sent
+// (or by the cron runner when the server cannot finish the response early).
+App\Notifications\Dispatcher::afterResponse();

@@ -22,7 +22,7 @@ final class Links
         '#^/account$#',
         '#^/account/password$#',
         '#^/n/[A-Za-z0-9-]{1,64}$#',
-        '#^/management(/[A-Za-z0-9-]{1,64}){0,3}$#',
+        '#^/management(/[A-Za-z0-9/_-]{0,120})?$#',
     ];
 
     public static function isChannel(string $v): bool

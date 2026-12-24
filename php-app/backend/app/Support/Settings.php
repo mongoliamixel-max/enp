@@ -61,6 +61,14 @@ final class Settings
         return $out;
     }
 
+    /** Settings safe to send to an administrator's browser (no key fingerprint). */
+    public static function publicView(?array $all = null): array
+    {
+        $all ??= self::all();
+        unset($all['timely.checkedKeyHash']);
+        return $all;
+    }
+
     public static function get(string $key): string
     {
         if (!array_key_exists($key, self::DEFAULTS)) {

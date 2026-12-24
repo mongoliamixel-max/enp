@@ -12,7 +12,9 @@
         "ext-pdo": "*",
         "ext-pdo_mysql": "*",
         "minishlink/web-push": "^9.0",
-        "phpoffice/phpspreadsheet": "^3.0"
+        "phpoffice/phpspreadsheet": "^3.0",
+        "symfony/css-selector": "^7.3",
+        "symfony/dom-crawler": "^7.3"
     },
     "require-dev": {
         "phpunit/phpunit": "^11.5"

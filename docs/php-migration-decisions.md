@@ -8,3 +8,8 @@
 | D4 | 2026-12-24 | Локал хөгжүүлэлтэд PHP 8.3 + Composer (winget, хэрэглэгчийн зөвшөөрлөөр) | PHP тест, `vendor/`, ZIP бэлтгэх |
 | D5 | 2026-12-24 | Timely-д ажлын хуваарь, хүсэлтийн төлөв, батлагч байхгүй → локал хуваарь; F/G/H дүрэм боломжгүй гэж тэмдэглэнэ | `docs/timely-capability-matrix.md` |
 | D6 | 2026-12-24 | Хүнд framework ашиглахгүй: PDO + Composer, жижиг router | Даалгаврын §8 |
+| D7 | 2026-12-24 | BTGT HTML задлалт: cheerio-гийн оронд **symfony/dom-crawler + css-selector** (MIT, нэмэлт PHP өргөтгөлгүй — dom/libxml) | Ижил CSS selector, header-ээр багана олох логик хэвээр |
+| D8 | 2026-12-24 | BTGT сессийн шифр: PHP-д scrypt байхгүй тул шинэ формат **"v2"** (AES-256-GCM, HKDF-SHA256 түлхүүр, мөн BTGT_SESSION_ENCRYPTION_KEY). Node-ийн "v1" сесс уншигдахгүй → `null` → тохируулсан бүртгэлээр дахин нэвтэрнэ (өгөгдөл алдагдахгүй) | Хостингийн PHP-д нэмэлт өргөтгөл шаардахгүй |
+| D9 | 2026-12-24 | Мөнгөн дүнг float-гүй: жижиг цэвэр-PHP `App\Btgt\Decimal` (bcmath заавал биш) | Хостинг дээр bcmath баталгаагүй |
+| D10 | 2026-12-24 | Node-ийн `continueActiveSync` (урт процесс) порт хийгдээгүй: cron бүр **нэг** хязгаартай багц; дараагийн cron үргэлжлүүлнэ | Shared hosting дээр урт процесс/хязгааргүй давталт хориотой |
+| D11 | 2026-12-24 | Excel экспорт: ExcelJS stream-ийн оронд PhpSpreadsheet → хувийн temp файл → stream, дараа нь устгана | Ижил sheet/багана/формат, формула-injection хамгаалалт |
