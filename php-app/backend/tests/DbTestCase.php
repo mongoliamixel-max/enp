@@ -109,4 +109,19 @@ abstract class DbTestCase extends TestCase
         }
         return $res;
     }
+
+    /** Sign in as an employee (session cookie + CSRF cookie in the jar), like a browser after login. */
+    protected function actAs(string $employeeId): void
+    {
+        $this->jar = [];
+        $s = \App\Auth\Sessions::create($employeeId, 'phpunit');
+        $this->jar['mixel_session'] = $s['token'];
+        $this->jar['mixel_csrf'] = \App\Security\Csrf::newToken();
+    }
+
+    /** Decoded JSON body of a response. */
+    protected function body(Response $r): array
+    {
+        return json_decode($r->body, true) ?? [];
+    }
 }

@@ -9,10 +9,12 @@
 | 1. Тасалдсан ажлыг сэргээх | ✅ Шалгасан: өмнөх session **код бичээгүй** (зөвхөн уншсан). Timely боломжийн шинжилгээ дууссан → `docs/timely-capability-matrix.md`. Хэрэгжүүлэлт D3-ын дагуу PHP-д (шат 10) |
 | 2. Inventory | ✅ `docs/php-migration-inventory.md` |
 | 3. Салбар | ✅ `php-migration` (`main` хөндөгдөөгүй) |
-| 4. React + Vite суурь | ⬜ |
+| 4. React + Vite суурь | 🟡 Vite/TS/Tailwind, alias (`next/link`, `next/navigation` shim), API клиент (CSRF, 401, огноо сэргээх), action adapter, refresh bus, router (бүх 29 зам), App/Management layout, session guard, login/activate/account/нууц үг хуудсууд. Management хуудсууд шат 7–12-т |
 | 5. PHP API суурь | ✅ Router, Kernel, JSON хариу, алдааны боловсруулалт, CSRF, rate limit (файлд), audit, redact |
 | 6. DB + нэвтрэлт | ✅ PDO (UTC, ms), DATABASE_URL задлагч, bcrypt нийцтэй, Next.js сесс нийцтэй, login/logout/me/нууц үг солих, албадан солих gate |
-| 7–17 | ⬜ |
+| 7. Ажилтан, эрх | ⬜ (идэвхжүүлэх код PHP-д хийгдсэн, Node-той ижил HMAC) |
+| 8. Ажил, хүсэлт | ✅ PHP: Tasks, Requests, Directory, Outbox::enqueue, Rules, Templates, Settings; React: нүүр, ажлууд, даалгавар, хүсэлт, мэдэгдлийн inbox, `/n/{id}` |
+| 9–17 | ⬜ |
 
 ## Орчин
 
@@ -30,7 +32,7 @@ export TEST_DATABASE_URL="$(node -e "require('dotenv').config({quiet:true});cons
 cd php-app/backend && php vendor/bin/phpunit
 ```
 
-Сүүлийн үр дүн: **26 тест, 77 assertion — бүгд амжилттай** (Unit 15, Integration 11).
+Сүүлийн үр дүн: **35 тест, 159 assertion — бүгд амжилттай** (Unit 15, Integration 20: Auth 11, Work 9).
 
 ## Хийгдсэн файлууд (php-app/backend)
 
@@ -45,9 +47,9 @@ cd php-app/backend && php vendor/bin/phpunit
 
 ## Дараагийн яг алхам
 
-1. **Шат 4:** `php-app/frontend` — Vite + React 19 + TS + Tailwind (одоогийн `globals.css`, `components/ui/*`-г хуулж, `next/link` → react-router `Link`, Server Action → `api()` клиент). Эхлээд layout, `/login`, `/account/password`, нэвтрэлтийн guard.
-2. **Шат 7:** ажилтан, эрх (employees, directory, password-admin, activation) PHP + React.
-3. Дараа нь inventory-ийн дарааллаар 8 → 17.
+1. **Шат 7:** management хуудсууд (dashboard, employees, permissions, audit, settings, tasks) + PHP (employees, password-admin).
+2. Шат 9 (Timely), 11 (BTGT; `sales-analytics/tab-*.tsx` серверийн компонентыг API-д шилжүүлэх), 12 (Notification Center), 13 (Web Push), 14 (cron), 10 (ирцийн автомат), 15–17.
+3. Frontend `npm run build` бүх management хуудас бичигдсэний дараа бүрэн гарна (одоо зөвхөн тэдгээр дутуу).
 
 ## Шийдвэр хүлээж буй
 
@@ -56,4 +58,4 @@ cd php-app/backend && php vendor/bin/phpunit
 ## Мэдэгдэж буй асуудал
 
 - IDE дээр `.env.example`-ийн хадгалаагүй/хуучин хувилбарт жинхэнэ мэт түлхүүр харагдсан. Диск болон git түүхэнд **байхгүй** (шалгасан). Тэр буферийг хадгалахгүй байх.
-- Өөрчлөлтүүд commit хийгдээгүй (хэрэглэгчийн зөвшөөрлөөр commit хийнэ).
+- Checkpoint commit-ууд `php-migration` салбарт (push хийхгүй).

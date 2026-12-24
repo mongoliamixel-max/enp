@@ -103,4 +103,27 @@ final class Clock
         [$y, $m, $d] = array_map('intval', explode('-', $day));
         return checkdate($m, $d, $y);
     }
+
+    /** Milliseconds since the epoch (JavaScript Date.getTime()). */
+    public static function ms(?DateTimeImmutable $t = null): int
+    {
+        $t ??= self::now();
+        return (int) $t->format('U') * 1000 + (int) $t->format('v');
+    }
+
+    /**
+     * Parse "YYYY-MM-DDTHH:mm" (or "YYYY-MM-DD HH:mm") as Ulaanbaatar wall-clock
+     * time (parseInputDateTime in src/lib/format.ts). Null when invalid.
+     */
+    public static function parseInput(?string $v): ?DateTimeImmutable
+    {
+        if ($v === null || !preg_match('/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})$/', trim($v), $m)) {
+            return null;
+        }
+        [$y, $mo, $d, $h, $i] = array_map('intval', array_slice($m, 1));
+        if ($mo < 1 || $mo > 12 || $d < 1 || $d > 31 || $h > 23 || $i > 59 || !checkdate($mo, $d, $y)) {
+            return null;
+        }
+        return self::ub($y, $mo, $d, $h, $i);
+    }
 }

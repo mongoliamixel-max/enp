@@ -110,6 +110,10 @@ final class Request
     public function list(string $name, int $max = 1000): array
     {
         $v = $this->json()[$name] ?? [];
+        // The SPA's FormData→JSON adapter sends a single value as a string.
+        if (is_string($v) || is_int($v)) {
+            $v = $v === '' ? [] : [$v];
+        }
         if (!is_array($v)) {
             return [];
         }

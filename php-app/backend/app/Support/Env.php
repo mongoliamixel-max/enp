@@ -95,7 +95,7 @@ final class Env
     public static function bool(string $key, bool $default = false): bool
     {
         $v = self::get($key);
-        return $v === null ? $default : $v === 'true';
+        return ($v === null || $v === '') ? $default : $v === 'true';
     }
 
     public static function int(string $key, int $default, int $min = PHP_INT_MIN, int $max = PHP_INT_MAX): int
@@ -125,6 +125,12 @@ final class Env
     public static function isProduction(): bool
     {
         return in_array(self::get('APP_ENV', 'development'), ['production', 'prod'], true);
+    }
+
+    /** Seeded demo accounts are hidden from selectors unless SHOW_TEST_ACCOUNTS=true outside production. */
+    public static function showTestAccounts(): bool
+    {
+        return !self::isProduction() && self::get('SHOW_TEST_ACCOUNTS') === 'true';
     }
 
     /**
