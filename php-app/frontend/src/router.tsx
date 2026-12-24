@@ -38,6 +38,7 @@ const MgmtAudit = p(() => import("@/pages/management/AuditLogsPage"));
 const MgmtSettings = p(() => import("@/pages/management/SettingsPage"));
 const MgmtTasks = p(() => import("@/pages/management/TasksPage"));
 const MgmtTimely = p(() => import("@/pages/management/TimelyPage"));
+const MgmtCompliance = p(() => import("@/pages/management/CompliancePage"));
 const MgmtNotifications = p(() => import("@/pages/management/notifications/CenterPage"));
 const MgmtNotificationNew = p(() => import("@/pages/management/notifications/NewPage"));
 const MgmtNotificationEdit = p(() => import("@/pages/management/notifications/EditPage"));
@@ -92,6 +93,7 @@ export function App() {
                 <Route path="settings" element={<MgmtSettings />} />
                 <Route path="tasks" element={<MgmtTasks />} />
                 <Route path="timely" element={<MgmtTimely />} />
+                <Route path="compliance" element={<MgmtCompliance />} />
                 <Route path="notifications" element={<MgmtNotifications />} />
                 <Route path="notifications/new" element={<MgmtNotificationNew />} />
                 <Route path="notifications/:id/edit" element={<MgmtNotificationEdit />} />

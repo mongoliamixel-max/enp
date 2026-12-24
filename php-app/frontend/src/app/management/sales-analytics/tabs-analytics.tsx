@@ -1,32 +1,17 @@
-// Analytics tabs (server components). All numbers come from SQL aggregations
-// in src/server/btgt/analytics.ts; only one page of rows is rendered.
+// Analytics tabs. All numbers come from SQL aggregations in the PHP API
+// (app/Btgt/Analytics.php, GET /api/management/sales-analytics?tab=…); only
+// one page of rows is rendered.
 import Link from "next/link";
 import { Card, SectionTitle } from "@/components/ui/card";
 import { Alert, EmptyState } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Table, THead, TBody, TR, TH, TD, Pagination } from "@/components/ui/table";
 import { Tabs } from "@/components/ui/tabs";
-import {
-  customerDrill,
-  filterQuery,
-  invoiceList,
-  productDrill,
-  productMatrix,
-  salesByChannel,
-  salesByCustomer,
-  salesByRep,
-  salesSummary,
-  salesTrend,
-  type CustomerSort,
-  type ProductSort,
-  type SalesFilters,
-} from "@/server/btgt/analytics";
+import { filterQuery, type SalesFilters } from "./filters";
+import type * as T from "./analytics-types";
 import { formatDateTime } from "@/lib/format";
 import { BASE, BarList, Kpi, money, qty, SourceBadge, TrendBars } from "./ui";
 
-type SP = Record<string, string | string[] | undefined>;
-const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
-const pageNum = (sp: SP) => Math.max(1, Math.min(10_000, parseInt(one(sp.page) || "1", 10) || 1));
 
 export function ExportLink({ type, f, label, extra = {} }: { type: string; f: SalesFilters; label: string; extra?: Record<string, string> }) {
   return (
@@ -43,9 +28,8 @@ const link = (tab: string, f: SalesFilters, extra: Record<string, string | numbe
 
 // ------------------------------------------------------------------ Ерөнхий тайлан
 
-export async function OverviewTab({ f, sp, lastSync }: { f: SalesFilters; sp: SP; lastSync: { lastSyncAt: Date | null; active: boolean } }) {
-  const unit = one(sp.unit) === "month" ? "month" : "day";
-  const [s, trend, channels, products, customers, reps] = await Promise.all([salesSummary(f), salesTrend(f, unit), salesByChannel(f), productMatrix(f, 1, "amount", 10), salesByCustomer(f, 1, "amount", 10), salesByRep(f)]);
+export function OverviewTab({ f, data, lastSync }: { f: SalesFilters; data: T.OverviewData; lastSync: { lastSyncAt: string | null; active: boolean } }) {
+  const { unit, summary: s, trend, channels, products, customers, reps } = data;
   if (!s.invoices)
     return <EmptyState title="Сонгосон хугацаанд борлуулалтын дата алга" text="«Дата шинэчлэх» хэсгээс BTGT-ээс татаж эсвэл хугацаагаа өөрчилнө үү." />;
   return (
@@ -96,7 +80,7 @@ export async function OverviewTab({ f, sp, lastSync }: { f: SalesFilters; sp: SP
                 {trend.slice().reverse().map(t => (
                   <TR key={t.key} className="tabular-nums">
                     <TD className="whitespace-nowrap">{unit === "day" && t.key !== "Огноогүй" ?
-                      <Link prefetch={false} className="text-primary hover:underline" href={link("invoices", { ...f, from: t.key, to: t.key })}>{t.key}</Link> : t.key}</TD>
+                      <Link className="text-primary hover:underline" href={link("invoices", { ...f, from: t.key, to: t.key })}>{t.key}</Link> : t.key}</TD>
                     <TD className="text-right">{t.invoices}</TD>
                     <TD className="text-right">{money(t.orderAmount)}</TD>
                     <TD className="text-right">{money(t.deliveredAmount)}</TD>
@@ -144,12 +128,10 @@ export async function OverviewTab({ f, sp, lastSync }: { f: SalesFilters; sp: SP
 
 // ------------------------------------------------------------------ Бүтээгдэхүүн
 
-export async function ProductsTab({ f, sp }: { f: SalesFilters; sp: SP }) {
-  const measure = one(sp.measure) === "amount" ? "amount" : "qty";
-  if (f.productId) return <ProductDetail f={f} measure={measure} />;
-  const sort = (["amount", "qty", "name", "customers"].includes(one(sp.sort)) ? one(sp.sort) : "amount") as ProductSort;
-  const page = pageNum(sp);
-  const m = await productMatrix(f, page, sort);
+export function ProductsTab({ f, data }: { f: SalesFilters; data: T.ProductsData }) {
+  const measure = data.measure;
+  if ("drill" in data) return <ProductDetail f={f} measure={measure} d={data.drill} />;
+  const { sort, page, matrix: m } = data;
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -217,8 +199,7 @@ export async function ProductsTab({ f, sp }: { f: SalesFilters; sp: SP }) {
   );
 }
 
-async function ProductDetail({ f, measure }: { f: SalesFilters; measure: "qty" | "amount" }) {
-  const d = await productDrill(f, f.productId);
+function ProductDetail({ f, measure, d }: { f: SalesFilters; measure: "qty" | "amount"; d: T.ProductDrill | null }) {
   const back = link("products", { ...f, productId: "" }, { measure });
   if (!d) return <EmptyState title="Бүтээгдэхүүн олдсонгүй" action={<Link href={back}>Буцах</Link>} />;
   const v = (x: { qty: number; amount: number }) => (measure === "qty" ? qty(x.qty) : money(x.amount));
@@ -306,8 +287,8 @@ async function ProductDetail({ f, measure }: { f: SalesFilters; measure: "qty" |
 
 // ------------------------------------------------------------------ Сувгаар
 
-export async function ChannelsTab({ f }: { f: SalesFilters }) {
-  const rows = await salesByChannel(f);
+export function ChannelsTab({ f, data }: { f: SalesFilters; data: { rows: T.ChannelRow[] } }) {
+  const rows = data.rows;
   const total = rows.reduce((a, r) => a + r.amount, 0);
   return (
     <>
@@ -358,8 +339,8 @@ export async function ChannelsTab({ f }: { f: SalesFilters }) {
 
 // ------------------------------------------------------------------ Худалдааны төлөөлөгч
 
-export async function RepsTab({ f }: { f: SalesFilters }) {
-  const rows = await salesByRep(f);
+export function RepsTab({ f, data }: { f: SalesFilters; data: { rows: T.RepRow[] } }) {
+  const rows = data.rows;
   if (!rows.length) return <EmptyState title="Дата алга" />;
   return (
     <>
@@ -401,11 +382,9 @@ export async function RepsTab({ f }: { f: SalesFilters }) {
 
 // ------------------------------------------------------------------ Харилцагч
 
-export async function CustomersTab({ f, sp }: { f: SalesFilters; sp: SP }) {
-  if (f.customerId) return <CustomerDetail f={f} />;
-  const sort = (["amount", "qty", "name", "invoices"].includes(one(sp.sort)) ? one(sp.sort) : "amount") as CustomerSort;
-  const page = pageNum(sp);
-  const r = await salesByCustomer(f, page, sort);
+export function CustomersTab({ f, data }: { f: SalesFilters; data: T.CustomersData }) {
+  if ("drill" in data) return <CustomerDetail f={f} d={data.drill} />;
+  const { sort, page, list: r } = data;
   return (
     <>
       <div className="mb-3 flex flex-wrap justify-end gap-2">
@@ -471,8 +450,7 @@ export async function CustomersTab({ f, sp }: { f: SalesFilters; sp: SP }) {
   );
 }
 
-async function CustomerDetail({ f }: { f: SalesFilters }) {
-  const d = await customerDrill(f, f.customerId);
+function CustomerDetail({ f, d }: { f: SalesFilters; d: T.CustomerDrill | null }) {
   const back = link("customers", { ...f, customerId: "" });
   if (!d) return <EmptyState title="Харилцагч олдсонгүй" action={<Link href={back}>Буцах</Link>} />;
   return (
@@ -526,7 +504,7 @@ async function CustomerDetail({ f }: { f: SalesFilters }) {
 
 // ------------------------------------------------------------------ Падаан
 
-type InvoiceRow = Awaited<ReturnType<typeof invoiceList>>["rows"][number];
+type InvoiceRow = T.InvoiceRow;
 
 function DetailBadge({ status }: { status: string }) {
   if (status === "DONE") return null;
@@ -579,9 +557,8 @@ function InvoiceTable({ rows, mode }: { rows: InvoiceRow[]; mode: string }) {
   );
 }
 
-export async function InvoicesTab({ f, sp }: { f: SalesFilters; sp: SP }) {
-  const page = pageNum(sp);
-  const r = await invoiceList(f, page);
+export function InvoicesTab({ f, data }: { f: SalesFilters; data: { page: number; list: T.Paged<T.InvoiceRow> } }) {
+  const { page, list: r } = data;
   return (
     <>
       <div className="mb-3 flex justify-end">

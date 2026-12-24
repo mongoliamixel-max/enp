@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Integrations\Timely;
 
+use App\Support\Clock;
+
 /**
  * MOCK Timely service (src/server/timely/mock.ts) — used when no API key is
  * configured (or TIMELY_MOCK=true). Every name is labelled "(туршилт)";
@@ -76,13 +78,14 @@ final class Mock
     public static function attendance(int $workerId, string $from, string $to): array
     {
         $days = [];
-        if ($from === $to) {
-            $v = self::$days["$workerId:$from"] ?? null;
+        // One entry per day of the range (max 31); a day set to 'missing' is left out.
+        for ($d = $from, $i = 0; $d <= $to && $i < 31; $d = Clock::addDays($d, 1), $i++) {
+            $v = self::$days["$workerId:$d"] ?? null;
             if ($v === 'error') {
                 throw new TimelyError('MOCK: Timely түр алдаа', 503, 'server');
             }
             if ($v !== 'missing') {
-                $days[] = array_merge(['date' => $from, 'clockIn' => null, 'clockOut' => null, 'requests' => 'none'], is_array($v) ? $v : []);
+                $days[] = array_merge(['date' => $d, 'clockIn' => null, 'clockOut' => null, 'requests' => 'none'], is_array($v) ? $v : []);
             }
         }
         return ['workerId' => $workerId, 'days' => $days, 'invalid' => 0];

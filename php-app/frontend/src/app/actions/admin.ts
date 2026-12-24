@@ -68,3 +68,19 @@ export const adminRevokeDeviceAction = (did: string, _: ActionState) => callActi
 // ---- system
 export const saveSystemSettingsAction = action(`${M}/settings`);
 export const runJobsAction = action(`${M}/jobs/run`);
+
+// ---- attendance compliance (PHP version only)
+export const saveComplianceScheduleAction = action(`${M}/compliance/schedules`);
+export const toggleComplianceScheduleAction = (sid: string, _: ActionState) => callAction(`${M}/compliance/schedules/${id(sid)}/toggle`, {});
+export const assignComplianceAction = action(`${M}/compliance/assign`);
+export const saveComplianceSettingsAction = action(`${M}/compliance/settings`);
+export type CompliancePreviewRow = { rule: string; status: string; detail: string | null; employeeId: string; employee: string; workDate: string };
+export type CompliancePreviewState = { ok: boolean; message: string; rows?: CompliancePreviewRow[]; warning?: string | null; at?: number } | null;
+export async function previewComplianceAction(_: CompliancePreviewState, fd: FormData): Promise<CompliancePreviewState> {
+  try {
+    const r = await api<{ preview: CompliancePreviewRow[]; warning: string | null }>("POST", `${M}/compliance/preview`, formToJson(fd));
+    return { ok: true, message: r.message ?? "", rows: r.data.preview, warning: r.data.warning, at: Date.now() };
+  } catch (e) {
+    return { ok: false, message: e instanceof ApiError ? e.message : "Алдаа гарлаа. Дахин оролдоно уу.", at: Date.now() };
+  }
+}

@@ -20,6 +20,8 @@ const ITEMS: Item[] = [
   { href: "/management/settings", label: "Системийн тохиргоо", icon: "settings" },
 ];
 const TIMELY: Item = { href: "/management/timely", label: "Timely тохиргоо", icon: "link" };
+// PHP version only: attendance compliance (local verified schedules).
+const COMPLIANCE: Item = { href: "/management/compliance", label: "Ирцийн хяналт", icon: "check" };
 
 function isActive(item: Item, p: string) {
   if (item.exact) return p === item.href;
@@ -49,6 +51,7 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
       <div className="flex-1 space-y-0.5 overflow-y-auto px-3">{ITEMS.map(link)}</div>
       <div className="space-y-0.5 border-t border-border px-3 pt-3">
         {link(TIMELY)}
+        {link(COMPLIANCE)}
         <Link href="/" onClick={onNavigate} className="flex min-h-11 lg:min-h-9 items-center gap-2 rounded-[var(--radius-md)] px-3 text-sm text-muted-foreground hover:bg-muted">
           <Icon name="back" />
           Ажлын апп руу буцах
@@ -79,7 +82,7 @@ export function ManagementMobileNav() {
     if (!open && d.open) d.close();
   }, [open]);
   useEffect(() => setOpen(false), [p]);
-  const current = [...ITEMS, TIMELY].find((it) => isActive(it, p));
+  const current = [...ITEMS, TIMELY, COMPLIANCE].find((it) => isActive(it, p));
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className="inline-flex h-11 w-11 items-center justify-center rounded-full hover:bg-muted" aria-label="Удирдлагын цэс нээх" aria-expanded={open}>

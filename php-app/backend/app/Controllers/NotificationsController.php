@@ -12,6 +12,7 @@ use App\Integrations\Timely\Service as Timely;
 use App\Notifications\Outbox;
 use App\Notifications\Rules;
 use App\Notifications\Schedules;
+use App\Notifications\Templates;
 use App\Push\PushConfig;
 use App\Push\WebPush;
 use App\Support\Audit;
@@ -148,7 +149,11 @@ final class NotificationsController
 
     public static function rules(Request $req): Response
     {
-        return Response::json(['rules' => Rules::all(), 'push' => PushConfig::publicView()]);
+        return Response::json([
+            'rules' => Rules::all(), 'push' => PushConfig::publicView(),
+            'events' => Rules::EVENTS, 'info' => Rules::INFO,
+            'templates' => array_map(fn ($e) => ['title' => Templates::ALL[$e]['title'], 'body' => Templates::ALL[$e]['body']], array_combine(Rules::EVENTS, Rules::EVENTS)),
+        ]);
     }
 
     public static function devices(Request $req): Response

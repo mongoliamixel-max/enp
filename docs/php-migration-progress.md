@@ -9,18 +9,20 @@
 | 1. Тасалдсан ажлыг сэргээх | ✅ Шалгасан: өмнөх session **код бичээгүй** (зөвхөн уншсан). Timely боломжийн шинжилгээ дууссан → `docs/timely-capability-matrix.md`. Хэрэгжүүлэлт D3-ын дагуу PHP-д (шат 10) |
 | 2. Inventory | ✅ `docs/php-migration-inventory.md` |
 | 3. Салбар | ✅ `php-migration` (`main` хөндөгдөөгүй) |
-| 4. React + Vite суурь | 🟡 Vite/TS/Tailwind, alias (`next/link`, `next/navigation` shim), API клиент (CSRF, 401, огноо сэргээх), action adapter, refresh bus, router (бүх 29 зам), App/Management layout, session guard, login/activate/account/нууц үг хуудсууд. Management хуудсууд шат 7–12-т |
+| 4. React + Vite суурь | ✅ Vite/TS/Tailwind, alias, API клиент (CSRF, 401, огноо сэргээх), action adapter, refresh bus, router (бүх зам + `/management/compliance`), layout, session guard, бүх хуудас API-аас өгөгдөл авдаг. `npm run build` → `php-app/frontend/dist` |
 | 5. PHP API суурь | ✅ Router, Kernel, JSON хариу, алдааны боловсруулалт, CSRF, rate limit (файлд), audit, redact |
 | 6. DB + нэвтрэлт | ✅ PDO (UTC, ms), DATABASE_URL задлагч, bcrypt нийцтэй, Next.js сесс нийцтэй, login/logout/me/нууц үг солих, албадан солих gate |
-| 7. Ажилтан, эрх | 🟡 PHP API ✅ (`ManagementController`: dashboard, ажилтан CRUD/эрх/хамрах хүрээ/идэвхгүй болгох, хэлтэс, эрхийн хуудас, audit, тохиргоо, ажлын тойм; `PasswordAdmin` step-up, сесс/push цуцлах). React хуудсууд ⬜ |
+| 7. Ажилтан, эрх | ✅ PHP API + React: Dashboard, Employees, EmployeeNew, Employee, Permissions, AuditLogs, Settings, Tasks |
 | 8. Ажил, хүсэлт | ✅ PHP: Tasks, Requests, Directory, Outbox::enqueue, Rules, Templates, Settings; React: нүүр, ажлууд, даалгавар, хүсэлт, мэдэгдлийн inbox, `/n/{id}` |
-| 9. Timely | 🟡 PHP API ✅ (`TimelyController`, Sync, SyncPreview, тест/идэвхжүүлэх/allowlist/дахин илгээх; зөвхөн баримтжсан endpoint). React хуудас ⬜ |
-| 10. Ирцийн автомат | 🟡 `Automation/Attendance` (A–E дүрэм, dry run, анхдагчаар унтраалттай) ✅; локал хуваарийн нэмэлт SQL/UI ⬜ |
-| 11. BTGT | 🟡 PHP ✅: Urls (SSRF/зөвхөн унших), Http (cookie jar, гар чиглүүлэлт, 429), Client (CAPTCHA/MFA зогсоно, шифрлэгдсэн сесс v2), Parse (DomCrawler), Decimal, Store, Classify, Sync (DB queue, lock), Analytics, Export (PhpSpreadsheet), Explorer, `BtgtController` + маршрут. React tab-ууд API руу ⬜ |
-| 12. Notification Center | 🟡 PHP API ✅ (center/new/edit/rules/devices/history, хуваарьт мэдэгдэл, Dispatcher). React хуудас ⬜ |
+| 9. Timely | ✅ PHP API + React `TimelyPage` (зөвхөн баримтжсан endpoint, API түлхүүр зөвхөн серверийн .env-д) |
+| 10. Ирцийн автомат | ✅ `Automation/Attendance` (сануулга) + `Automation/Compliance` (A–E, F/G/H боломжгүй гэж тэмдэглэсэн, I хэсэгчлэн), локал баталгаажсан хуваарь, `database/migrations/20261225_001_attendance_compliance.sql` (зөвхөн CREATE TABLE IF NOT EXISTS), `cron/migrate.php`, React `CompliancePage`, анхдагчаар унтраалттай + dry run |
+| 11. BTGT | ✅ PHP (Urls/Http/Client/Parse/Decimal/Store/Classify/Sync/Analytics/Export/Explorer) + React tab-ууд API руу хөрвүүлсэн (`SalesAnalyticsPage`, `InvoicePage`) |
+| 12. Notification Center | ✅ PHP API + React: Center, New, Edit, Rules, Devices, History |
 | 13. Web Push | ✅ PHP (`WebPush`, `PushController`, endpoint allowlist, 404/410 цуцлах) |
-| 14. Cron | 🟡 `Jobs/Scheduler` (lock, dry run, алхмууд) ✅; `cron/jobs.php` CLI ⬜ |
-| 15–17 | ⬜ |
+| 14. Cron | ✅ `Jobs/Scheduler` + `cron/jobs.php` (CLI-only guard, `--dry-run`, `--check`, `CRON_ENABLED=false`, lock, хугацааны хязгаар, давталтгүй) + `cron/.htaccess` |
+| 15. Тест | 🟡 PHPUnit 87/854, vitest 14, tsc, build ✅ |
+| 16. Багцлах | ⬜ |
+| 17. Баримт | ⬜ |
 
 ## Орчин
 
@@ -38,7 +40,7 @@ export TEST_DATABASE_URL="$(node -e "require('dotenv').config({quiet:true});cons
 cd php-app/backend && php vendor/bin/phpunit
 ```
 
-Сүүлийн үр дүн: **78 тест, 596 assertion — бүгд амжилттай** (Unit: Foundation, Services, Btgt 17; Integration: Auth, Work, Management 10, Btgt 8). BTGT тестүүд зөвхөн ариутгасан fixture ашиглана — бодит BTGT хүсэлт илгээхгүй.
+Сүүлийн үр дүн: **87 тест, 854 assertion — бүгд амжилттай** (+ PagesApiTest 3, ComplianceTest 6). Frontend: `npx tsc --noEmit`, `npx vitest run` (14), `npm run build` амжилттай. BTGT/Timely тестүүд зөвхөн fixture/MOCK — бодит хүсэлт илгээхгүй.
 
 ## Хийгдсэн файлууд (php-app/backend)
 
@@ -53,9 +55,9 @@ cd php-app/backend && php vendor/bin/phpunit
 
 ## Дараагийн яг алхам
 
-1. React management хуудсууд (`php-app/frontend/src/pages/management/`): Dashboard, Employees, EmployeeNew, Employee, Permissions, AuditLogs, Settings, Tasks, Timely, notifications/*, sales-analytics (tab-ууд `GET /api/management/sales-analytics?tab=…`), invoice — router-т холбох.
-2. Шат 14: `cron/jobs.php` (CLI-only, `--dry-run`, lock, хязгаартай).
-3. Шат 10 үлдэгдэл, 15 (frontend тест/build), 16 (`package:cpanel` ZIP, SQL migration, compatibility checker), 17 (`docs/CPANEL_PHP_DEPLOYMENT_MN.md`, `.env.example`).
+1. Шат 16: `npm run package:cpanel` → `enp-php-production.zip` (public/ + private/), production `composer install --no-dev`, нийцлийн шалгагч (нууцгүй).
+2. Шат 17: `docs/CPANEL_PHP_DEPLOYMENT_MN.md`, production `.env.example`.
+3. Эцсийн тайлан.
 
 ## Шийдвэр хүлээж буй
 

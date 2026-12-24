@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Controllers\AccountController;
 use App\Controllers\AuthController;
 use App\Controllers\BtgtController as B;
+use App\Controllers\ComplianceController as C;
 use App\Controllers\ManagementController as M;
 use App\Controllers\NotificationsController as N;
 use App\Controllers\PushController;
@@ -99,6 +100,14 @@ return static function (Router $r): void {
     $r->post('/api/management/notifications/resume-queue', [T::class, 'resumeQueue'], $admin);
     $r->post('/api/management/automation/{key}', [T::class, 'saveRule'], $admin);
     $r->post('/api/management/automation/{key}/preview', [T::class, 'previewRule'], $admin);
+
+    // ---- management → attendance compliance (PHP only; Timely is read, never written)
+    $r->get('/api/management/compliance', [C::class, 'page'], $admin);
+    $r->post('/api/management/compliance/schedules', [C::class, 'saveSchedule'], $admin);
+    $r->post('/api/management/compliance/schedules/{id}/toggle', [C::class, 'toggleSchedule'], $admin);
+    $r->post('/api/management/compliance/assign', [C::class, 'assign'], $admin);
+    $r->post('/api/management/compliance/settings', [C::class, 'saveSettings'], $admin);
+    $r->post('/api/management/compliance/preview', [C::class, 'preview'], $admin);
 
     // ---- management → Notification Center
     $r->get('/api/management/notifications', [N::class, 'center'], $admin);

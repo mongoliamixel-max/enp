@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Automation\Attendance;
+use App\Automation\Compliance;
 use App\Btgt\Sync as BtgtSync;
 use App\Integrations\Timely\Sync as TimelySync;
 use App\Notifications\Dispatcher;
@@ -107,6 +108,7 @@ final class Scheduler
                     return $summary;
                 });
             }
+            self::step($steps, $errors, 'attendanceCompliance', fn () => Compliance::scheduled($now, $dryRun));
             self::step($steps, $errors, 'TIMELY_REQUEST_NEW', fn () => ['status' => 'SKIPPED', 'reason' => 'Timely OpenAPI хүсэлтийн жагсаалт, батлах хүнийг өгдөггүй']);
             self::step($steps, $errors, 'btgtSync', fn () => BtgtSync::scheduled($now, $dryRun));
             self::step($steps, $errors, 'deadlineReminders', fn () => $dryRun ? ['skipped' => 'dry-run'] : ['queued' => self::queueDeadlineReminders($now)]);

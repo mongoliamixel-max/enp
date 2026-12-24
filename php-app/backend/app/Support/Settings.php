@@ -44,7 +44,12 @@ final class Settings
         'btgt.classificationMode' => 'AUTO',
         // Attendance compliance automation (PHP only, new — all off by default)
         'compliance.enabled' => 'false',
-        'compliance.dryRun' => 'true',
+        'compliance.dryRun' => 'true',          // true: store results, never notify
+        'compliance.notify' => 'false',         // notify employees about confirmed issues (needs dryRun=false)
+        'compliance.runAfter' => '10:00',       // daily evaluation of the previous workday (UB time)
+        'compliance.repeatThreshold' => '3',    // rule D: confirmed issues within 14 days
+        'compliance.timesheetCloseDay' => '',   // rule I (partial): day of month, empty = off
+        'compliance.lastRunDate' => '',
     ];
 
     public const NOTIFY_TEST_LIMIT = 5;

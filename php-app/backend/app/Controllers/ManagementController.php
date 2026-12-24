@@ -553,7 +553,7 @@ final class ManagementController
         $pageSize = 25;
         $pages = max(1, (int) ceil($total / $pageSize));
         $page = self::pageOf($req->query('page'), $pages);
-        $tasks = Db::all("SELECT t.id, t.code, t.title, t.status, t.createdAt, c.fullName AS creatorName FROM tasks t JOIN employees c ON c.id = t.creatorId $where ORDER BY t.createdAt DESC LIMIT $pageSize OFFSET " . (($page - 1) * $pageSize), $p);
+        $tasks = Db::all("SELECT t.id, t.code, t.title, t.status, t.deadline, t.isTest, t.createdAt, c.fullName AS creatorName FROM tasks t JOIN employees c ON c.id = t.creatorId $where ORDER BY t.createdAt DESC LIMIT $pageSize OFFSET " . (($page - 1) * $pageSize), $p);
         $ids = array_column($tasks, 'id');
         $assignees = [];
         if ($ids) {
@@ -563,7 +563,7 @@ final class ManagementController
         }
         return Response::json([
             'total' => $total, 'page' => $page, 'pages' => $pages, 'departments' => self::departments(),
-            'tasks' => array_map(fn ($t) => ['id' => $t['id'], 'code' => $t['code'], 'title' => $t['title'], 'status' => $t['status'], 'createdAt' => Clock::isoFromDb($t['createdAt']), 'creator' => ['fullName' => $t['creatorName']], 'assignees' => $assignees[$t['id']] ?? []], $tasks),
+            'tasks' => array_map(fn ($t) => ['id' => $t['id'], 'code' => $t['code'], 'title' => $t['title'], 'status' => $t['status'], 'deadline' => Clock::isoFromDb($t['deadline']), 'isTest' => (bool) $t['isTest'], 'createdAt' => Clock::isoFromDb($t['createdAt']), 'creator' => ['fullName' => $t['creatorName']], 'assignees' => $assignees[$t['id']] ?? []], $tasks),
         ]);
     }
 }

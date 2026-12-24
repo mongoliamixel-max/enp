@@ -2,12 +2,8 @@
 // only — never shown), automatic sync schedule, sales channels and
 // departments, representative and customer channel assignments.
 import Link from "next/link";
-import { Prisma } from "@prisma/client";
-import { prisma } from "@/server/db";
-import { getSettings } from "@/server/settings";
-import { btgtEnv, missingConfig } from "@/server/btgt/config";
-import { CLASSIFICATION_MODES, MODE_LABELS } from "@/server/btgt/classify";
-import { ubDayKey, formatDateTime } from "@/lib/format";
+import { CLASSIFICATION_MODES, MODE_LABELS } from "@/lib/btgt-labels";
+import { formatDateTime } from "@/lib/format";
 import {
   btgtAssignCustomersAction,
   btgtAssignEmployeesAction,
@@ -35,8 +31,23 @@ import { Switch } from "@/components/ui/switch";
 import { Table, THead, TBody, TR, TH, TD, Pagination } from "@/components/ui/table";
 import { BASE } from "./ui";
 
-type SP = Record<string, string | string[] | undefined>;
-const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
+type Assignment = { id: string; channelId: string | null; departmentId?: string | null; startDate: string; endDate: string | null; channel: { name: string } | null; department?: { name: string } | null };
+export type SettingsData = {
+  env: { origin: string | null; hasUsername: boolean; hasPassword: boolean; manualForm: boolean; sessionKeyOk: boolean };
+  missing: string[];
+  settings: { autoEnabled: boolean; intervalMinutes: number; overlapDays: number; classificationMode: string };
+  conn: { status: string; lastLoginAt: string | null; lastCheckAt: string | null; lastSyncAt: string | null; syncedThrough: string | null; lastError: string | null } | null;
+  channels: { id: string; code: string; name: string; sortOrder: number; isSystem: boolean; _count: { employeeAssignments: number; customerAssignments: number } }[];
+  departments: { id: string; name: string; isActive: boolean; _count: { assignments: number } }[];
+  reps: { id: string; name: string; employeeId: string | null; employee: { id: string; fullName: string } | null; assignments: Assignment[]; _count: { ordersTaken: number } }[];
+  employees: { id: string; fullName: string; position: string | null }[];
+  customerCount: number;
+  customers: { id: string; name: string; code: string | null; address: string | null; assignments: { id: string; channelId: string; startDate: string; endDate: string | null; channel: { name: string } }[]; _count: { orders: number } }[];
+  cq: string;
+  cfilter: "all" | "unclassified";
+  cpage: number;
+  cpages: number;
+};
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -53,8 +64,7 @@ const CONN: Record<string, { label: string; variant: "success" | "destructive" |
   DISCONNECTED: { label: "Холбогдоогүй", variant: "outline" },
 };
 
-function PeriodFields({ prefix }: { prefix: string }) {
-  const today = ubDayKey(new Date());
+function PeriodFields({ prefix, today }: { prefix: string; today: string }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <Field label="Эхлэх огноо" htmlFor={`${prefix}-start`}>
@@ -67,45 +77,14 @@ function PeriodFields({ prefix }: { prefix: string }) {
   );
 }
 
-export async function SettingsTab({ sp }: { sp: SP }) {
-  const env = btgtEnv();
-  const missing = missingConfig(env);
-  const today = ubDayKey(new Date());
-  const cq = one(sp.cq).trim().slice(0, 80);
-  const cfilter = one(sp.cfilter) === "all" ? "all" : "unclassified";
-  const cpage = Math.max(1, parseInt(one(sp.page) || "1", 10) || 1);
-  const CPAGE = 50;
-
-  const customerWhere: Prisma.BtgtCustomerWhereInput = {
-    ...(cq ? { OR: [{ name: { contains: cq } }, { code: { contains: cq } }] } : {}),
-    ...(cfilter === "unclassified" ? { assignments: { none: { startDate: { lte: today }, OR: [{ endDate: null }, { endDate: { gte: today } }] } } } : {}),
+export function SettingsTab({ today, data }: { today: string; data: SettingsData }) {
+  const { env, missing, settings, conn, channels, departments, reps, employees, customerCount, customers, cq, cfilter, cpage } = data;
+  const s = {
+    "btgt.autoEnabled": settings.autoEnabled ? "true" : "false",
+    "btgt.intervalMinutes": String(settings.intervalMinutes),
+    "btgt.overlapDays": String(settings.overlapDays),
+    "btgt.classificationMode": settings.classificationMode,
   };
-
-  const [s, conn, channels, departments, reps, employees, customerCount, customers] = await Promise.all([
-    getSettings(),
-    prisma.btgtConnection.findUnique({ where: { id: "default" } }),
-    prisma.btgtSalesChannel.findMany({ orderBy: [{ sortOrder: "asc" }, { name: "asc" }], include: { _count: { select: { employeeAssignments: true, customerAssignments: true } } } }),
-    prisma.btgtSalesDepartment.findMany({ orderBy: { name: "asc" }, include: { _count: { select: { assignments: true } } } }),
-    prisma.btgtEmployee.findMany({
-      where: { ordersTaken: { some: {} } },
-      orderBy: { name: "asc" },
-      take: 500,
-      include: {
-        employee: { select: { id: true, fullName: true } },
-        assignments: { include: { channel: { select: { name: true } }, department: { select: { name: true } } }, orderBy: { startDate: "desc" } },
-        _count: { select: { ordersTaken: true } },
-      },
-    }),
-    prisma.employee.findMany({ where: { isActive: true, isTestParticipant: false }, orderBy: { fullName: "asc" }, select: { id: true, fullName: true, position: true } }),
-    prisma.btgtCustomer.count({ where: customerWhere }),
-    prisma.btgtCustomer.findMany({
-      where: customerWhere,
-      orderBy: { name: "asc" },
-      skip: (cpage - 1) * CPAGE,
-      take: CPAGE,
-      include: { assignments: { include: { channel: { select: { name: true } } }, orderBy: { startDate: "desc" } }, _count: { select: { orders: true } } },
-    }),
-  ]);
   const st = CONN[conn?.status ?? "DISCONNECTED"] ?? CONN.DISCONNECTED;
   const current = <T extends { startDate: string; endDate: string | null }>(rows: T[]) => rows.find((a) => a.startDate <= today && (!a.endDate || a.endDate >= today));
   const unclassifiedReps = reps.filter((r) => !current(r.assignments.filter((a) => a.channelId))).length;
@@ -120,11 +99,11 @@ export async function SettingsTab({ sp }: { sp: SP }) {
           <Row label="Төлөв">
             <Badge variant={st.variant}>{st.label}</Badge>
           </Row>
-          <Row label="BTGT сервер">{URL.canParse(env.baseUrl) ? new URL(env.baseUrl).origin : "Хаяг буруу"}</Row>
-          <Row label="Нэвтрэх нэр">{env.username ? "Тохируулсан" : <span className="text-destructive">Тохируулаагүй</span>}</Row>
-          <Row label="Нууц үг">{env.password ? "Серверийн орчны хувьсагчид хадгалагдсан" : <span className="text-destructive">Тохируулаагүй</span>}</Row>
-          <Row label="Нэвтрэх форм">{env.loginUrl || env.usernameOverride || env.passwordOverride ? "Гараар заасан тохиргоог ашиглана" : "Хаяг, талбаруудыг автоматаар танина"}</Row>
-          <Row label="Сесс хадгалах">{env.sessionKey.length >= 16 ? "Шифрлэгдсэн (AES-256-GCM)" : "16-аас доошгүй тэмдэгттэй түлхүүр шаардлагатай"}</Row>
+          <Row label="BTGT сервер">{env.origin ?? "Хаяг буруу"}</Row>
+          <Row label="Нэвтрэх нэр">{env.hasUsername ? "Тохируулсан" : <span className="text-destructive">Тохируулаагүй</span>}</Row>
+          <Row label="Нууц үг">{env.hasPassword ? "Серверийн орчны хувьсагчид хадгалагдсан" : <span className="text-destructive">Тохируулаагүй</span>}</Row>
+          <Row label="Нэвтрэх форм">{env.manualForm ? "Гараар заасан тохиргоог ашиглана" : "Хаяг, талбаруудыг автоматаар танина"}</Row>
+          <Row label="Сесс хадгалах">{env.sessionKeyOk ? "Шифрлэгдсэн (AES-256-GCM)" : "16-аас доошгүй тэмдэгттэй түлхүүр шаардлагатай"}</Row>
           <Row label="Сүүлд амжилттай нэвтэрсэн">{formatDateTime(conn?.lastLoginAt)}</Row>
           <Row label="Сүүлд шалгасан">{formatDateTime(conn?.lastCheckAt)}</Row>
           <Row label="Сүүлд амжилттай таталт">{formatDateTime(conn?.lastSyncAt)}{conn?.syncedThrough ? ` (${conn.syncedThrough} хүртэл)` : ""}</Row>
@@ -368,7 +347,7 @@ export async function SettingsTab({ sp }: { sp: SP }) {
                 </Select>
               </Field>
             </div>
-            <PeriodFields prefix="rep" />
+            <PeriodFields prefix="rep" today={today} />
             <p className="text-sm text-muted-foreground">Шинэ хуваарилалт нь өмнөх нээлттэй хуваарилалтыг эхлэх өдрийн өмнөх өдрөөр хаана. Хуучин падаанууд тухайн үеийн хуваарилалтаараа үлдэнэ.</p>
             <SubmitButton size="sm">Хуваарилах</SubmitButton>
           </Card>
@@ -445,7 +424,7 @@ export async function SettingsTab({ sp }: { sp: SP }) {
               ))}
             </TBody>
           </Table>
-          <Pagination showTotal={false} page={cpage} pages={Math.max(1, Math.ceil(customerCount / CPAGE))} total={customerCount} base={cBase} />
+          <Pagination showTotal={false} page={cpage} pages={data.cpages} total={customerCount} base={cBase} />
           <ActionForm action={btgtAssignCustomersAction} id="bulk-customers">
           <Card className="mt-3 space-y-3 p-4">
             <p className="text-[15px] font-semibold">Сонгосон харилцагчдыг сувагт хуваарилах</p>
@@ -461,7 +440,7 @@ export async function SettingsTab({ sp }: { sp: SP }) {
                 ))}
               </Select>
             </Field>
-            <PeriodFields prefix="cus" />
+            <PeriodFields prefix="cus" today={today} />
             <p className="text-sm text-muted-foreground">Харилцагчийн баталгаажсан суваг нь ХТ-ийн сувгаас давамгайлна. ХТ-ийн бүх харилцагчийг нэг сувагт автоматаар оруулахгүй.</p>
             <SubmitButton size="sm">Хуваарилах</SubmitButton>
           </Card>

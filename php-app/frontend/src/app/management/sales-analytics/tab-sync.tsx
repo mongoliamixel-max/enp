@@ -1,10 +1,9 @@
 // "Дата шинэчлэх": create a sync job (returns at once), watch progress,
 // cancel / retry, job history.
-import { prisma } from "@/server/db";
 import Link from "next/link";
 import { BASE } from "./ui";
-import { jobProgress } from "@/server/btgt/sync";
-import { ubDayKey, formatDateTime } from "@/lib/format";
+import type { JobProgress } from "./types";
+import { formatDateTime } from "@/lib/format";
 import { btgtCancelSyncAction, btgtJobProgressAction, btgtRetrySyncAction, btgtStartSyncAction } from "@/app/actions/btgt";
 import { Card, SectionTitle } from "@/components/ui/card";
 import { Alert } from "@/components/ui/alert";
@@ -13,14 +12,28 @@ import { Field, Input } from "@/components/ui/input";
 import { Table, THead, TBody, TR, TH, TD } from "@/components/ui/table";
 import { JobStatusBadge, SyncProgress } from "./sync-progress";
 
-export async function SyncTab({ canSync }: { canSync: boolean }) {
-  const today = ubDayKey(new Date());
-  const [conn, active, jobs] = await Promise.all([
-    prisma.btgtConnection.findUnique({ where: { id: "default" } }),
-    prisma.btgtSyncJob.findFirst({ where: { status: { in: ["PENDING", "RUNNING"] } }, orderBy: { createdAt: "asc" } }),
-    prisma.btgtSyncJob.findMany({ orderBy: { createdAt: "desc" }, take: 15 }),
-  ]);
-  const progress = active ? await jobProgress(active.id) : null;
+export type SyncJobRow = {
+  id: string;
+  mode: string;
+  status: string;
+  dateFrom: string;
+  dateTo: string;
+  shipmentsTotal: number;
+  shipmentsDone: number;
+  ordersFound: number;
+  ordersDone: number;
+  ordersFailed: number;
+  createdAt: string;
+  finishedAt: string | null;
+};
+export type SyncData = {
+  conn: { status: string; lastSyncAt: string | null; syncedThrough: string | null } | null;
+  progress: JobProgress | null;
+  jobs: SyncJobRow[];
+};
+
+export function SyncTab({ canSync, today, data }: { canSync: boolean; today: string; data: SyncData }) {
+  const { conn, progress, jobs } = data;
 
   return (
     <>

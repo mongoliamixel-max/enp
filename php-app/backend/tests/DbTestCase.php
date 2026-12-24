@@ -22,6 +22,7 @@ abstract class DbTestCase extends TestCase
     private const TABLES = [
         'btgt_sync_tasks', 'btgt_sync_jobs', 'btgt_order_items', 'btgt_orders', 'btgt_shipments', 'btgt_products',
         'btgt_customer_assignments', 'btgt_employee_assignments', 'btgt_customers', 'btgt_employees',
+        'attendance_compliance_results', 'attendance_schedule_assignments', 'attendance_schedules',
         'btgt_sales_departments', 'btgt_sales_channels', 'btgt_connection', 'attendance_reminder_events',
         'timely_request_events', 'task_events', 'requests', 'task_assignees', 'tasks', 'notifications',
         'inbox_notifications', 'push_subscriptions', 'scheduled_notification_recipients', 'scheduled_notifications',
@@ -39,6 +40,7 @@ abstract class DbTestCase extends TestCase
         if (!str_ends_with($db, '_test')) {
             throw new \RuntimeException('Refusing to wipe a non-test database');
         }
+        self::migrateOnce();
         Db::pdo()->exec('SET FOREIGN_KEY_CHECKS = 0');
         foreach (self::TABLES as $t) {
             Db::pdo()->exec("DELETE FROM `$t`");
@@ -51,6 +53,17 @@ abstract class DbTestCase extends TestCase
         }
         RateLimiter::cleanup(true);
         Clock::freeze(null);
+    }
+
+    private static bool $migrated = false;
+
+    /** The PHP version's own non-destructive migrations (new tables only), once per run, test DB only. */
+    private static function migrateOnce(): void
+    {
+        if (!self::$migrated) {
+            \App\Support\Migrations::apply();
+            self::$migrated = true;
+        }
     }
 
     protected function tearDown(): void
