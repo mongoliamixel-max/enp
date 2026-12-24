@@ -31,6 +31,8 @@ export async function resetDb() {
     prisma.taskAssignee.deleteMany(),
     prisma.task.deleteMany(),
     prisma.notification.deleteMany(),
+    prisma.inboxNotification.deleteMany(),
+    prisma.pushSubscription.deleteMany(),
     prisma.scheduledNotificationRecipient.deleteMany(),
     prisma.scheduledNotification.deleteMany(),
     prisma.jobLock.deleteMany(),

@@ -1,6 +1,8 @@
 import { adminPage, adminTitle } from "@/server/page-guards";
 import { prisma } from "@/server/db";
-import { scheduleStatusAction, retryBatchAction } from "@/app/actions/admin";
+import { scheduleStatusAction, retryBatchAction, runScheduleNowAction } from "@/app/actions/admin";
+import { CenterTabs } from "./center-tabs";
+import { CHANNEL_LABELS, isChannel } from "@/lib/notify-links";
 import { PageHeader } from "@/components/page-header";
 import { Tabs } from "@/components/ui/tabs";
 import { Card } from "@/components/ui/card";
@@ -21,15 +23,20 @@ const SCHEDULE_STATUS: Record<string, { label: string; variant: "primary" | "war
   COMPLETED: { label: "Дууссан", variant: "success" },
 };
 
-function repeatText(s: { repeat: string; weekdays: string | null; timeOfDay: string; startDate: string }) {
+function repeatText(s: { repeat: string; weekdays: string | null; timeOfDay: string; startDate: string; extraTimes: string | null; monthDays: string | null; intervalMinutes: number | null; endDate: string | null }) {
+  const times = [s.timeOfDay, ...(s.extraTimes ? s.extraTimes.split(",") : [])].join(", ");
+  const until = s.endDate ? ` (${s.endDate} хүртэл)` : "";
   if (s.repeat === "ONCE") return `${s.startDate} ${s.timeOfDay}`;
-  if (s.repeat === "WORKDAYS") return `Ажлын өдөр бүр ${s.timeOfDay}`;
+  if (s.repeat === "DAILY") return `Өдөр бүр ${times}${until}`;
+  if (s.repeat === "WORKDAYS") return `Ажлын өдөр бүр ${times}${until}`;
+  if (s.repeat === "MONTHLY") return `Сар бүрийн ${(s.monthDays ?? "").replace(/\bL\b/, "сүүлийн өдөр")}-нд ${times}${until}`;
+  if (s.repeat === "INTERVAL") return `${s.intervalMinutes} минут тутам, ${s.startDate} ${s.timeOfDay}-аас${until}`;
   const days = (s.weekdays ?? "")
     .split(",")
     .filter(Boolean)
     .map((d) => WEEKDAY_LABELS[Number(d)])
     .join(", ");
-  return `${days} ${s.timeOfDay}`;
+  return `${days} ${times}${until}`;
 }
 
 export default async function NotificationsPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
@@ -45,8 +52,8 @@ export default async function NotificationsPage({ searchParams }: { searchParams
   const header = (
     <>
       <PageHeader
-        title="Мэдэгдэл"
-        subtitle="Timely-ээр илгээх мэдэгдлүүд. Товлосон мэдэгдэл хэн ч нэвтрээгүй үед сервер дээр илгээгдэнэ."
+        title="Notification Center"
+        subtitle="Товлосон болон давтамжтай мэдэгдлүүд (Timely, Web Push). Хэн ч нэвтрээгүй үед сервер дээр илгээгдэнэ."
         action={
           <div className="flex flex-wrap justify-end gap-2">
             <LinkButton href="/management/notifications/history" variant="outline" size="sm">
@@ -58,6 +65,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
           </div>
         }
       />
+      <CenterTabs active="scheduled" />
       <Tabs
         label="Мэдэгдлийн төрөл"
         active={tab}
@@ -137,7 +145,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
                   </div>
                   {s.body.trim() !== s.title.trim() && <p className="text-sm text-muted-foreground">{truncate(s.body, 120)}</p>}
                   <p className="mt-1 text-sm">
-                    {repeatText(s)} · {s._count.recipients} хүлээн авагч
+                    {repeatText(s)} · {s._count.recipients} хүлээн авагч · {isChannel(s.channel) ? CHANNEL_LABELS[s.channel] : s.channel}
                     {s.status === "ACTIVE" && s.nextRunAt ? ` · Дараагийнх: ${formatDateTime(s.nextRunAt)}` : ""}
                     {s.lastRunAt ? ` · Сүүлд: ${formatDateTime(s.lastRunAt)}` : ""}
                   </p>
@@ -153,12 +161,25 @@ export default async function NotificationsPage({ searchParams }: { searchParams
                         {s.status === "ACTIVE" ? "Түр зогсоох" : "Үргэлжлүүлэх"}
                       </SubmitButton>
                     </ActionForm>
+                    <ActionForm action={runScheduleNowAction.bind(null, s.id)}>
+                      <SubmitButton size="sm" variant="outline">
+                        Одоо нэг удаа илгээх
+                      </SubmitButton>
+                    </ActionForm>
                     <ActionForm action={scheduleStatusAction.bind(null, s.id, "CANCEL")}>
                       <SubmitButton size="sm" variant="ghost" className="text-destructive">
                         Цуцлах
                       </SubmitButton>
                     </ActionForm>
                   </div>
+                )}
+                {!live && (
+                  <details className="shrink-0 text-sm">
+                    <summary className="cursor-pointer text-destructive">Устгах</summary>
+                    <ActionForm action={scheduleStatusAction.bind(null, s.id, "DELETE")} className="mt-2">
+                      <SubmitButton size="sm" variant="outline" className="text-destructive">Тийм, бүр мөсөн устгах</SubmitButton>
+                    </ActionForm>
+                  </details>
                 )}
               </div>
             );

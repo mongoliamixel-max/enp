@@ -62,8 +62,10 @@ export function SubmitButton({
   className,
   name,
   value,
+  disabled,
 }: {
   children: React.ReactNode;
+  disabled?: boolean;
   pendingText?: string;
   variant?: ButtonVariant;
   size?: ButtonSize;
@@ -73,7 +75,7 @@ export function SubmitButton({
 }) {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" variant={variant} size={size} className={cn(className)} disabled={pending} aria-busy={pending} name={name} value={value}>
+    <Button type="submit" variant={variant} size={size} className={cn(className)} disabled={pending || disabled} aria-busy={pending} name={name} value={value}>
       {pending ? pendingText : children}
     </Button>
   );

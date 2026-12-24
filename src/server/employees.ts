@@ -29,6 +29,8 @@ export async function deactivateEmployee(id: string, actorId: string | null, rea
       },
     });
     await tx.session.deleteMany({ where: { employeeId: id } });
+    // Access terminated: no more push notifications to any of their devices.
+    await tx.pushSubscription.updateMany({ where: { employeeId: id, isActive: true }, data: { isActive: false, revokedAt: new Date(), revokeReason: "DEACTIVATED" } });
   });
   await revokeCodes(id, "DEACTIVATED");
   const cancelled = await cancelPendingNotifications(id, "Ажилтны хандалт хаагдсан");

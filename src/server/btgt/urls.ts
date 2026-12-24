@@ -21,6 +21,11 @@ export const READ_ONLY_PATHS = [
 /** Words that indicate a mutation. A path containing any of these is never requested. */
 const FORBIDDEN = /(lock|unlock|delete|remove|edit|update|save|insert|cancel|approve|close(?!dorder)|logout|signout|exit)/i;
 
+/** True when a path contains a word that indicates a state-changing operation. */
+export function looksLikeMutation(path: string): boolean {
+  return FORBIDDEN.test(path.toLowerCase().replace(/closedorderlist/g, ""));
+}
+
 export function isAllowedHost(host: string, env = btgtEnv()): boolean {
   return env.allowedHosts.includes(host.toLowerCase());
 }
@@ -28,9 +33,9 @@ export function isAllowedHost(host: string, env = btgtEnv()): boolean {
 /**
  * Resolve a link found in a BTGT page (relative or absolute) and validate it.
  * `purpose: "read"` = data pages; `"login"` = the configured login form and
- * its action. Throws BtgtUrlError for anything else.
+ * its action; `"explore"` = read pages + admin-verified study pages (GET only). Throws BtgtUrlError for anything else.
  */
-export function safeUrl(href: string, purpose: "read" | "login" = "read", env = btgtEnv()): URL {
+export function safeUrl(href: string, purpose: "read" | "login" | "explore" = "read", env = btgtEnv()): URL {
   let u: URL;
   try {
     u = new URL(href.trim(), env.baseUrl + "/");
@@ -47,6 +52,12 @@ export function safeUrl(href: string, purpose: "read" | "login" = "read", env = 
   if (purpose === "login") {
     if (u.hostname !== "app.gps.mn") throw new BtgtUrlError("Зөвшөөрөгдөөгүй сервер");
     if (FORBIDDEN.test(path)) throw new BtgtUrlError("Зөвшөөрөгдөөгүй үйлдэл");
+    return u;
+  }
+  // Feasibility study ("explore", GET only — see http.ts): the verified read
+  // paths below plus EXACT admin-verified paths from BTGT_EXPLORER_PAGES.
+  if (purpose === "explore" && !u.search && env.explorerPages.includes(path)) {
+    if (looksLikeMutation(path)) throw new BtgtUrlError("Зөвшөөрөгдөөгүй үйлдэл");
     return u;
   }
   if (u.origin === "https://app.gps.mn" && u.pathname === CUSTOMER_ORDERS_PATH && !u.search) return u;

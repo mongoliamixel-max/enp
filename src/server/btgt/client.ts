@@ -175,6 +175,14 @@ export class BtgtClient implements BtgtSource {
   page(path: string): Promise<string> {
     return this.withSession(async () => this.checked((await this.http.request(path)).html));
   }
+
+  /** Feasibility study: GET a verified read page or an admin-verified study page (see safeUrl "explore"). */
+  explorePage(path: string): Promise<{ html: string; url: string; status: number }> {
+    return this.withSession(async () => {
+      const r = await this.http.request(path, { purpose: "explore" });
+      return { html: this.checked(r.html), url: r.url, status: r.status };
+    });
+  }
 }
 
 // ------------------------------------------------------------------ encrypted session storage

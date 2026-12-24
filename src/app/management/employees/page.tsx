@@ -6,6 +6,9 @@ import { getSettings } from "@/server/settings";
 import { syncAllowed } from "@/server/timely/sync";
 import { previewSyncAction, syncEmployeesAction } from "@/app/actions/admin";
 import { SyncPreviewPanel } from "./sync-preview-panel";
+import { PasswordResetSheet } from "./password-reset-sheet";
+import { resetPasswordAction } from "@/app/actions/password";
+import { resetPermission } from "@/server/password-admin";
 import { PageHeader } from "@/components/page-header";
 import { FilterBar } from "@/components/filter-bar";
 import { Table, THead, TBody, TR, TH, TD, Pagination, pageOf } from "@/components/ui/table";
@@ -23,7 +26,8 @@ const PAGE_SIZE = 25;
 type SP = { q?: string; dept?: string; pos?: string; status?: string; access?: string; page?: string };
 
 export default async function EmployeesPage({ searchParams }: { searchParams: Promise<SP> }) {
-  await adminPage();
+  const me = await adminPage();
+  const meFlags = await prisma.employee.findUnique({ where: { id: me.id }, select: { canResetAdminPasswords: true } });
   const sp = await searchParams;
   const q = (sp.q ?? "").trim().slice(0, 60);
   const where: Prisma.EmployeeWhereInput = {};
@@ -62,6 +66,8 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
       isActive: true,
       accessSuspended: true,
       passwordHash: true,
+      loginName: true,
+      email: true,
       notificationsEnabled: true,
       assignable: true,
       isTestParticipant: true,
@@ -89,7 +95,19 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
       test: e.isTestParticipant || e.dataSource === "MOCK" || e.dataSource === "TEST",
     }),
     role: roleOf(e.roles.map((r) => r.role.code)),
+    reset: resetBlock(e),
   }));
+
+  // Why the signed-in admin may not reset this account (null = allowed). The server re-checks everything.
+  function resetBlock(e: { id: string; isActive: boolean; passwordHash: string | null; loginName: string | null; email: string | null; roles: { role: { code: string } }[] }): string | null {
+    const p = resetPermission({ id: me.id, roles: me.roles, canResetAdminPasswords: Boolean(meFlags?.canResetAdminPasswords) }, { id: e.id, roles: e.roles.map((r) => r.role.code) });
+    if (p === "self") return "Өөрийн нууц үгийг «Бүртгэл» хэсгээс солино уу.";
+    if (p === "admin-target") return "Өөр админы нууц үг солихын тулд «Админы нууц үг солих» тусгай эрх шаардлагатай. Уг эрхтэй админд хандана уу.";
+    if (p !== "ok") return "Нууц үг солих эрх танд алга.";
+    if (!e.isActive) return "Хандалт хаагдсан ажилтны нууц үгийг солих боломжгүй.";
+    if (!e.passwordHash || (!e.loginName && !e.email)) return "Ажилтан бүртгэлээ идэвхжүүлээгүй. Дэлгэрэнгүй хуудаснаас идэвхжүүлэх код үүсгэнэ үү.";
+    return null;
+  }
 
   return (
     <>
@@ -160,6 +178,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
                   <TH>Эрх</TH>
                   <TH>Ажлын төлөв</TH>
                   <TH>Аппын хандалт</TH>
+                  <TH className="text-right">Үйлдэл</TH>
                 </TR>
               </THead>
               <TBody>
@@ -182,6 +201,9 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
                     <TD>
                       <Badge variant={e.access.variant} title={e.access.label}>{e.access.key === "PENDING" ? "Хүлээгдэж буй" : e.access.label}</Badge>
                     </TD>
+                    <TD className="text-right">
+                      <PasswordResetSheet action={resetPasswordAction.bind(null, e.id)} name={e.fullName} account={e.loginName ?? e.email ?? "—"} blocked={e.reset} />
+                    </TD>
                   </TR>
                 ))}
               </TBody>
@@ -189,7 +211,8 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
           </div>
           <div className="space-y-2 md:hidden">
             {view.map((e) => (
-              <Link key={e.id} href={`/management/employees/${e.id}`} className="block">
+              <div key={e.id} className="space-y-1">
+              <Link href={`/management/employees/${e.id}`} className="block">
                 <Card className="p-3">
                   <div className="flex items-start justify-between gap-3">
                     <p className="min-w-0 font-semibold">{e.fullName}</p>
@@ -202,6 +225,10 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
                   </div>
                 </Card>
               </Link>
+              <div className="flex justify-end">
+                <PasswordResetSheet action={resetPasswordAction.bind(null, e.id)} name={e.fullName} account={e.loginName ?? e.email ?? "—"} blocked={e.reset} />
+              </div>
+              </div>
             ))}
           </div>
         </>

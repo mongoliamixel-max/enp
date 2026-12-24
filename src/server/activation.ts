@@ -119,9 +119,12 @@ export async function completeActivation(
       if (used.count !== 1) throw new Error("USED");
       await tx.employee.update({
         where: { id: inv.employeeId },
-        data: { loginName: login, passwordHash, activatedAt: inv.employee.activatedAt ?? now, failedLoginCount: 0, lockedUntil: null },
+        // The person chose this password themselves: no forced change afterwards.
+        data: { loginName: login, passwordHash, activatedAt: inv.employee.activatedAt ?? now, failedLoginCount: 0, lockedUntil: null, mustChangePassword: false, passwordChangedAt: now },
       });
       await tx.session.deleteMany({ where: { employeeId: inv.employeeId } });
+      // Devices of the old sessions must not keep receiving this person's notifications.
+      await tx.pushSubscription.updateMany({ where: { employeeId: inv.employeeId, isActive: true }, data: { isActive: false, revokedAt: now, revokeReason: inv.purpose === "RESET" ? "PASSWORD_RESET" : "ACTIVATED" } });
     });
   } catch (e) {
     if (isUniqueViolation(e)) return { ok: false, message: "Энэ нэвтрэх нэрийг өөр хүн ашиглаж байна. Өөр нэр сонгоно уу." };

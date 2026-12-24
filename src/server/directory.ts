@@ -13,7 +13,7 @@ import { getSettings } from "@/server/settings";
 import { isAdmin, managedEmployeeIds, type Actor } from "@/server/access";
 import { isMock } from "@/server/timely/service";
 
-export type PickerPurpose = "assign" | "notify" | "manager" | "automation";
+export type PickerPurpose = "assign" | "notify" | "manager" | "automation" | "push";
 
 export type { SearchPerson as PickerPerson } from "@/lib/employee-search";
 import type { SearchPerson as PickerPerson } from "@/lib/employee-search";
@@ -43,6 +43,13 @@ export async function eligibleWhere(actor: Actor, purpose: PickerPurpose): Promi
     case "automation":
       if (!isAdmin(actor)) return null;
       return { ...where, notificationsEnabled: true };
+    case "push": {
+      // Web Push / in-app inbox: Mixel itself delivers, so a Timely link is not required.
+      if (!isAdmin(actor)) return null;
+      const { timelyEmployeeId: _t, ...rest } = where;
+      void _t;
+      return { ...rest, notificationsEnabled: true };
+    }
     case "manager": {
       if (!isAdmin(actor)) return null;
       // Managers are application users: Timely link is not required, test accounts still hidden.
@@ -58,11 +65,11 @@ export async function pickerPeople(actor: Actor, purpose: PickerPurpose): Promis
   if (!where) return [];
   const rows = await prisma.employee.findMany({
     where,
-    select: { id: true, fullName: true, phone: purpose === "notify", position: true, departmentId: true, department: { select: { name: true } } },
+    select: { id: true, fullName: true, phone: purpose === "notify" || purpose === "push", position: true, departmentId: true, department: { select: { name: true } } },
     orderBy: [{ fullName: "asc" }],
     take: 2000,
   });
-  return rows.map((r) => ({ id: r.id, name: r.fullName, ...(purpose === "notify" ? { phone: r.phone } : {}), department: r.department?.name ?? null, departmentId: r.departmentId, position: r.position }));
+  return rows.map((r) => ({ id: r.id, name: r.fullName, ...(purpose === "notify" || purpose === "push" ? { phone: r.phone } : {}), department: r.department?.name ?? null, departmentId: r.departmentId, position: r.position }));
 }
 
 /** Keep only the ids the actor may select for this purpose (used on every submit). */

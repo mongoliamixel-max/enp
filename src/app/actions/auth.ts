@@ -9,6 +9,7 @@ import { rateLimit } from "@/server/rate-limit";
 import { BCRYPT_COST, normalizeLogin, clientIp, createSession, destroySession, requireUser, revokeSessions, validatePassword, verifyLogin } from "@/server/auth";
 import { run, str } from "@/app/actions/run";
 import { DomainError } from "@/server/tasks";
+import { safeNext } from "@/lib/notify-links";
 
 export async function loginAction(_: ActivationState, fd: FormData): Promise<ActivationState> {
   const login = normalizeLogin(str(fd, "login"));
@@ -23,7 +24,8 @@ export async function loginAction(_: ActivationState, fd: FormData): Promise<Act
   const r = await verifyLogin(login, password, ip);
   if (!r.ok) return { step: 1, error: r.message };
   await createSession(r.employeeId);
-  redirect("/");
+  // Validated relative path only (e.g. a notification deep link) — never an external URL.
+  redirect(safeNext(str(fd, "next")));
 }
 
 export async function logoutAction() {
@@ -66,9 +68,10 @@ export async function changePasswordAction(_: ActionState, fd: FormData): Promis
     const err = validatePassword(next);
     if (err) throw new DomainError(err);
     if (next !== str(fd, "confirm")) throw new DomainError("Шинэ нууц үг таарахгүй байна.");
-    await prisma.employee.update({ where: { id: user.id }, data: { passwordHash: await bcrypt.hash(next, BCRYPT_COST) } });
+    if (await bcrypt.compare(next, emp.passwordHash)) throw new DomainError("Шинэ нууц үг өмнөхөөсөө өөр байх ёстой.");
+    await prisma.employee.update({ where: { id: user.id }, data: { passwordHash: await bcrypt.hash(next, BCRYPT_COST), mustChangePassword: false, passwordChangedAt: new Date() } });
     await revokeSessions(user.id, true); // sign out other devices
-    await audit(user.id, "PASSWORD_CHANGED", "EMPLOYEE", user.id);
+    await audit(user.id, "PASSWORD_CHANGED", "EMPLOYEE", user.id, { forced: emp.mustChangePassword });
     return "Нууц үг солигдлоо. Бусад төхөөрөмжөөс гарлаа.";
   }, []);
 }

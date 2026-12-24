@@ -37,6 +37,9 @@ export const SETTING_DEFAULTS = {
   "notify.dueSoonHours": "24",
   // Manual notifications: typed confirmation above this many recipients
   "notify.confirmAbove": "20",
+  // Event notification rules: JSON { EVENT: { enabled, channel, title?, body? } }.
+  // Missing events use the defaults (enabled, Timely only = previous behaviour).
+  "notify.eventRules": "{}",
   // BTGT GPS sales sync (credentials are env-only, never here)
   "btgt.autoEnabled": "true",
   "btgt.intervalMinutes": "60", // how often an automatic incremental job is created

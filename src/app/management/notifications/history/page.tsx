@@ -12,10 +12,12 @@ import { LinkButton } from "@/components/ui/button";
 import { ActionForm, SubmitButton } from "@/components/ui/action-form";
 import { formatDateTime, parseInputDateTime, truncate } from "@/lib/format";
 import { EVENT_TYPE_LABELS, NOTIFICATION_STATUS, RULE_LABELS } from "@/lib/employee-status";
+import { CenterTabs } from "../center-tabs";
 
 export const generateMetadata = adminTitle("Илгээсэн түүх");
 const PAGE_SIZE = 25;
-type SP = { from?: string; to?: string; q?: string; dept?: string; type?: string; status?: string; batch?: string; page?: string };
+type SP = { from?: string; to?: string; q?: string; dept?: string; type?: string; status?: string; channel?: string; batch?: string; page?: string };
+const CHANNEL_NAMES: Record<string, string> = { TIMELY: "Timely", WEB_PUSH: "Web Push" };
 
 const TYPE_FILTERS: Record<string, Prisma.NotificationWhereInput> = {
   manual: { eventType: "MANUAL" },
@@ -51,6 +53,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
   if (sp.status === "SENT") and.push({ status: "SENT" });
   else if (sp.status === "QUEUED") and.push({ status: { in: ["QUEUED", "SENDING"] } });
   else if (sp.status && NOTIFICATION_STATUS[sp.status]) and.push({ status: sp.status });
+  if (sp.channel === "TIMELY" || sp.channel === "WEB_PUSH") and.push({ channel: sp.channel });
   const where: Prisma.NotificationWhereInput = { AND: and };
 
   const [allGroups, departments, scheduledCount] = await Promise.all([
@@ -70,6 +73,15 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
         prisma.notification.groupBy({ by: ["batchId"], where: { batchId: { in: batchIds } }, _max: { sentAt: true }, _count: { _all: true } }),
       ])
     : [[], [], []];
+  // One person may have a Timely AND a Web Push row: count people, and list the channels.
+  const people = batchIds.length ? await prisma.notification.groupBy({ by: ["batchId", "employeeId", "channel"], where: { batchId: { in: batchIds } } }) : [];
+  const peopleOf = new Map<string, { ids: Set<string>; channels: Set<string> }>();
+  for (const r of people) {
+    const m = peopleOf.get(r.batchId!) ?? { ids: new Set<string>(), channels: new Set<string>() };
+    m.ids.add(r.employeeId);
+    m.channels.add(r.channel);
+    peopleOf.set(r.batchId!, m);
+  }
   const failures = batchIds.length
     ? await prisma.notification.findMany({ where: { batchId: { in: batchIds }, status: { in: ["FAILED", "SKIPPED"] } }, distinct: ["batchId"], orderBy: { updatedAt: "desc" }, select: { batchId: true, statusNote: true, status: true, retryable: true } })
     : [];
@@ -100,7 +112,8 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
         id,
         title: s.title,
         type: EVENT_TYPE_LABELS[s.eventType] ?? s.eventType,
-        recipients: timeOf.get(id)?._count._all ?? 0,
+        recipients: peopleOf.get(id)?.ids.size ?? timeOf.get(id)?._count._all ?? 0,
+        channels: [...(peopleOf.get(id)?.channels ?? [])].map((c) => CHANNEL_NAMES[c] ?? c).join(" + "),
         scheduledFor: s.scheduledFor,
         submittedAt: timeOf.get(id)?._max.sentAt ?? null,
         status: NOTIFICATION_STATUS[st.key] ?? NOTIFICATION_STATUS.QUEUED,
@@ -114,20 +127,21 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
     ];
   });
 
-  const activeFilters = [sp.from, sp.to, q, sp.dept, sp.type, sp.status].filter(Boolean).length;
-  const qs = new URLSearchParams(Object.entries({ from: sp.from ?? "", to: sp.to ?? "", q, dept: sp.dept ?? "", type: sp.type ?? "", status: sp.status ?? "" }).filter(([, v]) => v)).toString();
+  const activeFilters = [sp.from, sp.to, q, sp.dept, sp.type, sp.status, sp.channel].filter(Boolean).length;
+  const qs = new URLSearchParams(Object.entries({ from: sp.from ?? "", to: sp.to ?? "", q, dept: sp.dept ?? "", type: sp.type ?? "", status: sp.status ?? "", channel: sp.channel ?? "" }).filter(([, v]) => v)).toString();
 
   return (
     <>
       <PageHeader
         title="Илгээсэн түүх"
-        subtitle="«API хүлээн авсан» нь Timely хүсэлтийг хүлээн авсныг илэрхийлнэ. Утсанд хүрсэн, уншсан эсэхийг Timely мэдээлдэггүй."
+        subtitle="«API хүлээн авсан» нь Timely эсвэл Push үйлчилгээ хүсэлтийг хүлээн авсныг илэрхийлнэ — утсанд харагдсан гэсэн баталгаа биш. Апп доторх уншсан/дарсан төлөвийг дэлгэрэнгүйд харуулна."
         action={
           <LinkButton href="/management/notifications/new" size="sm">
             Мэдэгдэл илгээх
           </LinkButton>
         }
       />
+      <CenterTabs active="history" />
       {scheduledCount > 0 && (
         <Alert className="mb-4">
           {scheduledCount} идэвхтэй товлолт байна.{" "}
@@ -174,6 +188,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
               { value: "SIMULATED", label: "Туршилт (илгээгээгүй)" },
             ],
           },
+          { type: "select", name: "channel", label: "Суваг", value: sp.channel ?? "", options: [{ value: "", label: "Бүгд" }, { value: "TIMELY", label: "Timely" }, { value: "WEB_PUSH", label: "Web Push" }] },
         ]}
       />
 
@@ -206,7 +221,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
                       </a>
                     </TD>
                     <TD>{r.type}{r.rule !== "—" && r.rule !== r.type && <span className="block text-xs text-muted-foreground">{r.rule}</span>}</TD>
-                    <TD>{r.recipients}</TD>
+                    <TD>{r.recipients}{r.channels && <span className="block text-xs text-muted-foreground">{r.channels}</span>}</TD>
                     <TD className="whitespace-nowrap">{r.scheduledFor ? formatDateTime(r.scheduledFor) : "—"}</TD>
                     <TD className="whitespace-nowrap">{r.submittedAt ? formatDateTime(r.submittedAt) : "—"}</TD>
                     <TD>
@@ -279,6 +294,10 @@ async function BatchDetail({ batchId }: { batchId: string }) {
       createdAt: true,
       recipientCount: true,
       duplicate: true,
+      channel: true,
+      deviceCount: true,
+      acceptedCount: true,
+      inboxId: true,
       employee: { select: { fullName: true, isActive: true, department: { select: { name: true } } } },
     },
     orderBy: { createdAt: "asc" },
@@ -294,6 +313,8 @@ async function BatchDetail({ batchId }: { batchId: string }) {
   }
   const first = items[0];
   const failed = items.filter((i) => i.status === "FAILED" && i.retryable).length;
+  const inboxIds = [...new Set(items.map((i) => i.inboxId).filter((x): x is string => Boolean(x)))];
+  const inbox = new Map((await prisma.inboxNotification.findMany({ where: { id: { in: inboxIds } }, select: { id: true, readAt: true, clickedAt: true } })).map((r) => [r.id, r]));
   return (
     <>
       <PageHeader title={first.title} back="/management/notifications/history" subtitle={`${EVENT_TYPE_LABELS[first.eventType] ?? first.eventType} · ${items.length} хүлээн авагч · ${formatDateTime(first.createdAt)}`} />
@@ -317,6 +338,11 @@ async function BatchDetail({ batchId }: { batchId: string }) {
                   {i.employee.department?.name ?? "—"}
                   {i.sentAt ? ` · ${formatDateTime(i.sentAt)}` : ""}
                   {i.duplicate ? " · Timely: давхардсан хүсэлт" : ""}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {CHANNEL_NAMES[i.channel] ?? i.channel}
+                  {i.channel === "WEB_PUSH" && i.deviceCount !== null ? ` · ${i.acceptedCount ?? 0}/${i.deviceCount} төхөөрөмж хүлээн авсан` : ""}
+                  {i.inboxId && inbox.get(i.inboxId)?.clickedAt ? " · Дарсан" : i.inboxId && inbox.get(i.inboxId)?.readAt ? " · Апп дотор уншсан" : i.inboxId ? " · Уншаагүй" : ""}
                 </p>
                 {i.statusNote && <p className="text-sm text-muted-foreground">{truncate(i.statusNote, 200)}</p>}
               </div>

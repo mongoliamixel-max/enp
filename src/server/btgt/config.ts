@@ -41,7 +41,35 @@ export function btgtEnv() {
     sessionKey: process.env.BTGT_SESSION_ENCRYPTION_KEY || "",
     /** Optional CSS selector for the order table on ShopClosedOrderList (not verified yet). */
     orderTableSelector: (process.env.BTGT_ORDER_TABLE_SELECTOR || "").trim(),
+    /**
+     * Feasibility study: EXACT extra paths (no query string) an administrator
+     * has personally verified as view-only pages. Fetched with GET only, only
+     * on a manual click. Empty by default (default-deny).
+     */
+    explorerPages: explorerPages(process.env.BTGT_EXPLORER_PAGES),
+    /** Production writes are disabled in code. The env value is only reported, never honoured. */
+    writeEnabled: false as const,
+    writeRequested: (process.env.BTGT_WRITE_ENABLED || "").trim().toLowerCase() === "true",
   };
+}
+
+/** "/a/b, /c" -> ["/a/b", "/c"] (decoded, lower-case); anything with a query, "..", or not starting with "/" is dropped. */
+export function explorerPages(raw: string | undefined): string[] {
+  const out = new Set<string>();
+  for (const part of (raw || "").split(",")) {
+    const p = part.trim();
+    if (!p.startsWith("/") || p.includes("?") || p.includes("#") || p.length > 200) continue;
+    let d: string;
+    try {
+      d = decodeURIComponent(p).toLowerCase();
+    } catch {
+      continue;
+    }
+    if (d.includes("..") || /\s/.test(d)) continue;
+    out.add(d);
+    if (out.size >= 10) break;
+  }
+  return [...out];
 }
 
 export type BtgtEnv = ReturnType<typeof btgtEnv>;

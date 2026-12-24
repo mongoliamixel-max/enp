@@ -59,6 +59,8 @@ export class BtgtHttp {
   jar: CookieJar;
   private lastRequestAt = 0;
   requests = 0;
+  /** HTTP status of the last successful response (for the feasibility preview). */
+  lastStatus: number | null = null;
 
   constructor(
     private env: BtgtEnv = btgtEnv(),
@@ -79,10 +81,12 @@ export class BtgtHttp {
    * GET or POST (application/x-www-form-urlencoded) with cookies and validated
    * redirects. `purpose` selects which paths are allowed (see safeUrl).
    */
-  async request(href: string, opts: { method?: "GET" | "POST"; form?: Record<string, string | string[]>; purpose?: "read" | "login"; referer?: string; ajax?: boolean; csrfHeader?: string } = {}): Promise<HttpResponse> {
+  async request(href: string, opts: { method?: "GET" | "POST"; form?: Record<string, string | string[]>; purpose?: "read" | "login" | "explore"; referer?: string; ajax?: boolean; csrfHeader?: string } = {}): Promise<HttpResponse> {
     const purpose = opts.purpose ?? "read";
     let url = safeUrl(href, purpose, this.env);
     let method = opts.method ?? "GET";
+    // The feasibility study never sends a body: GET only, no form data.
+    if (purpose === "explore" && (method !== "GET" || opts.form)) throw new BtgtUrlError("Судалгаа зөвхөн GET хүсэлт илгээнэ");
     // Only the two known report search forms may POST data.
     if (purpose === "read" && method === "POST") {
       const f = opts.form ?? {};
@@ -143,7 +147,7 @@ export class BtgtHttp {
         try {
           const target = new URL(loc, url);
           // Treat a redirect to the login screen as expiry without forwarding the search.
-          if (purpose === "read" && target.origin === "https://app.gps.mn" &&
+          if (purpose !== "login" && target.origin === "https://app.gps.mn" &&
               (target.pathname === "/" || /\/(login|signin)\/?$/i.test(target.pathname) ||
                (this.env.loginUrl && target.pathname === safeUrl(this.env.loginUrl, "login", this.env).pathname))) {
             throw new BtgtSessionExpiredError();
@@ -187,6 +191,7 @@ export class BtgtHttp {
         }
         html += decoder.decode(value, { stream: true });
       }
+      this.lastStatus = res.status;
       return { status: res.status, url: url.toString(), html: html + decoder.decode(), redirectedTo };
     }
     throw new BtgtHttpError("Хэт олон чиглүүлэлт", null);

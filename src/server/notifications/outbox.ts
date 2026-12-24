@@ -19,6 +19,9 @@ import { notificationsLive, timelySend } from "@/server/timely/service";
 import { NOTIFICATION_TEMPLATES, type NotificationEvent } from "@/server/notifications/templates";
 import type { SendResult } from "@/server/timely/client";
 import { withLock } from "@/server/locks";
+import { getRules, isRuleEvent, ruleText } from "@/server/notifications/rules";
+import { dispatchWebPush, type PushReport } from "@/server/push/webpush";
+import { linkFor, safeAppPath, type Channel } from "@/lib/notify-links";
 
 type Db = Prisma.TransactionClient | PrismaClient;
 
@@ -45,49 +48,112 @@ export type EnqueueItem = {
   scheduleId?: string | null;
   automationKey?: string | null;
   scheduledFor?: Date | null;
+  /**
+   * Delivery channel. Omitted for business events: the admin's event rule
+   * decides (default TIMELY = previous behaviour); a disabled rule sends nothing.
+   */
+  channel?: Channel;
+  /** In-app destination (validated). Default: derived from entityType/entityId. */
+  link?: string | null;
+  /** Inbox category; defaults to the event type. */
+  category?: string;
 };
+
+/** Suffix of the WEB_PUSH outbox row's dedupe key (the TIMELY row keeps the plain key). */
+export const PUSH_KEY_SUFFIX = "#push";
 
 export const TITLE_LIMIT = 255; // documented maximum
 export const BODY_LIMIT = 2000; // documented maximum (the push shows the first 500)
 
-/** Queue notifications; duplicates (same dedupeKey) are silently ignored. Returns rows created. */
+/**
+ * Queue notifications in the caller's transaction (transactional outbox):
+ * one in-app inbox entry per item plus one outbox row per delivery channel
+ * (TIMELY and/or WEB_PUSH). Duplicates (same dedupeKey) are silently ignored,
+ * so a retried action or a refreshed page never notifies twice. If the
+ * business transaction rolls back, nothing is queued.
+ * Returns the number of NEW logical notifications (not outbox rows).
+ */
 export async function enqueue(db: Db, items: EnqueueItem[]): Promise<number> {
   if (!items.length) return 0;
-  const keys = items.map((i) => i.dedupeKey);
-  const existing = new Set(
-    (await db.notification.findMany({ where: { dedupeKey: { in: keys } }, select: { dedupeKey: true } })).map((r) => r.dedupeKey),
-  );
+  const templates = NOTIFICATION_TEMPLATES as Record<string, { title: string; body: string } | undefined>;
+  const needsRules = items.some((i) => !i.channel && isRuleEvent(i.event));
+  const rules = needsRules ? await getRules() : null;
+  const resolved: (EnqueueItem & { channel: Channel; title: string; body: string; fromTemplate: boolean })[] = [];
+  for (const i of items) {
+    let channel: Channel = i.channel ?? "TIMELY";
+    let title = i.title;
+    let body = i.body;
+    let fromTemplate = false;
+    if (!i.channel && rules && isRuleEvent(i.event)) {
+      const rule = rules[i.event];
+      if (!rule.enabled) continue; // administrator switched this event off
+      channel = rule.channel;
+      if (!i.title) {
+        const t = ruleText(i.event, rule);
+        title = t.title;
+        body = i.body ?? t.body;
+        fromTemplate = !rule.title && !rule.body;
+      }
+    }
+    const tpl = templates[i.event];
+    if (!title && tpl) {
+      title = tpl.title;
+      body = body ?? tpl.body;
+      fromTemplate = true;
+    }
+    title = (title ?? "").trim().slice(0, TITLE_LIMIT);
+    body = (body ?? "").trim().slice(0, BODY_LIMIT);
+    if (!title || !body) throw new Error(`Notification text missing for ${i.event}`);
+    resolved.push({ ...i, channel, title, body, fromTemplate });
+  }
+  if (!resolved.length) return 0;
+
+  const keys = resolved.map((i) => i.dedupeKey);
+  const [oldRows, oldInbox] = await Promise.all([
+    db.notification.findMany({ where: { dedupeKey: { in: [...keys, ...keys.map((k) => k + PUSH_KEY_SUFFIX)] } }, select: { dedupeKey: true } }),
+    db.inboxNotification.findMany({ where: { dedupeKey: { in: keys } }, select: { dedupeKey: true } }),
+  ]);
+  const existing = new Set([...oldRows.map((r) => (r.dedupeKey ?? "").replace(PUSH_KEY_SUFFIX, "")), ...oldInbox.map((r) => r.dedupeKey)]);
   const seen = new Set<string>();
-  const rows = items.filter((i) => !existing.has(i.dedupeKey) && !seen.has(i.dedupeKey) && seen.add(i.dedupeKey));
+  const rows = resolved.filter((i) => !existing.has(i.dedupeKey) && !seen.has(i.dedupeKey) && seen.add(i.dedupeKey));
   if (!rows.length) return 0;
   const defaultBatch = crypto.randomUUID();
-  const templates = NOTIFICATION_TEMPLATES as Record<string, { title: string; body: string } | undefined>;
-  await db.notification.createMany({
-    data: rows.map((i) => {
-      const tpl = templates[i.event];
-      const title = (i.title ?? tpl?.title ?? "").trim().slice(0, TITLE_LIMIT);
-      const body = (i.body ?? tpl?.body ?? "").trim().slice(0, BODY_LIMIT);
-      if (!title || !body) throw new Error(`Notification text missing for ${i.event}`);
-      return {
-        eventType: i.event,
-        source: i.source ?? "AUTOMATION",
-        channel: "TIMELY",
-        employeeId: i.employeeId,
-        title,
-        body,
-        templateKey: tpl && !i.title ? i.event : null,
-        status: "QUEUED",
-        dedupeKey: i.dedupeKey,
-        batchId: i.batchId ?? defaultBatch,
-        scheduleId: i.scheduleId ?? null,
-        automationKey: i.automationKey ?? null,
-        scheduledFor: i.scheduledFor ?? null,
-        entityType: i.entityType ?? null,
-        entityId: i.entityId ?? null,
-        createdById: i.createdById ?? null,
-      };
-    }),
+  const inbox = rows.map((i) => ({
+    id: crypto.randomUUID(),
+    employeeId: i.employeeId,
+    title: i.title,
+    body: i.body,
+    category: (i.category ?? i.event).slice(0, 40),
+    link: safeAppPath(i.link ?? null) ?? linkFor(i.event, i.entityType, i.entityId),
+    entityType: i.entityType ?? null,
+    entityId: i.entityId ?? null,
+    source: i.source ?? "AUTOMATION",
+    dedupeKey: i.dedupeKey,
+  }));
+  await db.inboxNotification.createMany({ data: inbox });
+  const outbox: Prisma.NotificationCreateManyInput[] = [];
+  rows.forEach((i, n) => {
+    const base = {
+      eventType: i.event,
+      source: i.source ?? "AUTOMATION",
+      employeeId: i.employeeId,
+      title: i.title,
+      body: i.body,
+      templateKey: i.fromTemplate ? i.event : null,
+      status: "QUEUED",
+      batchId: i.batchId ?? defaultBatch,
+      scheduleId: i.scheduleId ?? null,
+      automationKey: i.automationKey ?? null,
+      scheduledFor: i.scheduledFor ?? null,
+      entityType: i.entityType ?? null,
+      entityId: i.entityId ?? null,
+      createdById: i.createdById ?? null,
+      inboxId: inbox[n].id,
+    };
+    if (i.channel === "TIMELY" || i.channel === "BOTH") outbox.push({ ...base, channel: "TIMELY", dedupeKey: i.dedupeKey });
+    if (i.channel === "WEB_PUSH" || i.channel === "BOTH") outbox.push({ ...base, channel: "WEB_PUSH", dedupeKey: i.dedupeKey + PUSH_KEY_SUFFIX });
   });
+  await db.notification.createMany({ data: outbox });
   return rows.length;
 }
 
@@ -130,6 +196,8 @@ export type DispatchReport = {
   requeued: number;
   batches: number;
   paused: string | null;
+  /** Web Push results (separate provider, same lock). */
+  push?: PushReport;
 };
 
 const DISPATCH_LOCK = "notification-dispatch";
@@ -143,7 +211,12 @@ export async function dispatchNotifications(now = new Date()): Promise<DispatchR
   if (running) return report;
   running = true;
   try {
-    const r = await withLock(DISPATCH_LOCK, LOCK_MS + 60_000, () => dispatchLocked(now, report));
+    const r = await withLock(DISPATCH_LOCK, LOCK_MS + 60_000, async () => {
+      await dispatchLocked(now, report);
+      // Web Push is independent of Timely pauses/quotas.
+      report.push = await dispatchWebPush(new Date(Math.max(now.getTime(), Date.now())));
+      return report;
+    });
     if (r === null) report.paused = "LOCKED";
     return report;
   } finally {
@@ -369,7 +442,13 @@ async function saveQuota(q: NonNullable<Extract<SendResult, { ok: true }>["quota
 /** Admin: put an eligible FAILED notification back in the queue. */
 export async function retryNotification(id: string, actorId: string): Promise<boolean> {
   const n = await prisma.notification.findUnique({ where: { id } });
-  if (!n || n.channel !== "TIMELY" || n.status !== "FAILED" || !n.retryable) return false;
+  if (!n || n.status !== "FAILED" || !n.retryable) return false;
+  if (n.channel === "WEB_PUSH") {
+    await prisma.notification.update({ where: { id }, data: { status: "QUEUED", attempts: 0, nextAttemptAt: null, lockedUntil: null, statusNote: "Админ дахин илгээхээр дараалалд оруулсан" } });
+    await audit(actorId, "NOTIFICATION_RETRY", "NOTIFICATION", id);
+    return true;
+  }
+  if (n.channel !== "TIMELY") return false;
   // If Timely may have processed the original request (network/5xx), keep the
   // key so a repeat is recognised as a duplicate; otherwise start a new batch.
   const keepKey = n.httpStatus === null || n.httpStatus >= 500 || n.httpStatus === 200;

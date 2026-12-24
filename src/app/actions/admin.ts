@@ -15,8 +15,11 @@ import { getSetting, getAllowlist, NOTIFY_TEST_LIMIT, setSetting } from "@/serve
 import { notificationsLive, checkAttendanceAccess, testConnection, requestAutomationSupported } from "@/server/timely/service";
 import { syncEmployees } from "@/server/timely/sync";
 import { previewEmployeeSync, type SyncPreview } from "@/server/timely/sync-preview";
-import { dispatchNotifications, enqueue, retryNotification } from "@/server/notifications/outbox";
-import { createSchedule, sendNow, setScheduleStatus, updateSchedule } from "@/server/notifications/schedules";
+import { dispatchNotifications, enqueue, kickDispatcher, retryNotification } from "@/server/notifications/outbox";
+import { createSchedule, runScheduleNow, sendNow, setScheduleStatus, updateSchedule } from "@/server/notifications/schedules";
+import { isRuleEvent, saveRule } from "@/server/notifications/rules";
+import { pushConfig, revokeSubscriptions } from "@/server/push/webpush";
+import { isChannel, safeAppPath } from "@/lib/notify-links";
 import { ATTENDANCE_RULES, runAttendanceRule, type AttendanceRuleKey } from "@/server/automation/attendance";
 import { runJobs } from "@/server/scheduler";
 import { fetchAttendanceSummary, TimelyError } from "@/server/timely/client";
@@ -435,6 +438,16 @@ function messageInput(fd: FormData) {
     date: str(fd, "date"),
     time: str(fd, "time"),
     weekdays: ids(fd, "weekdays"),
+    extraTimes: str(fd, "extraTimes"),
+    monthDays: str(fd, "monthDays"),
+    intervalMinutes: str(fd, "intervalMinutes"),
+    endDate: str(fd, "endDate"),
+    channel: str(fd, "channel") || "TIMELY",
+    link: str(fd, "link"),
+    category: str(fd, "category"),
+    departmentIds: ids(fd, "departments"),
+    roleCodes: ids(fd, "roles").filter((r) => ["SYSTEM_ADMIN", "MANAGER", "EMPLOYEE"].includes(r)),
+    allEmployees: fd.get("allEmployees") === "on",
   };
 }
 
@@ -464,11 +477,62 @@ export async function updateScheduleAction(id: string, _: ActionState, fd: FormD
   return res;
 }
 
-export async function scheduleStatusAction(id: string, action: "PAUSE" | "RESUME" | "CANCEL", _: ActionState): Promise<ActionState> {
+export async function scheduleStatusAction(id: string, action: "PAUSE" | "RESUME" | "CANCEL" | "DELETE", _: ActionState): Promise<ActionState> {
   return run(async () => {
     const a = await admin();
     await setScheduleStatus(a, id, action);
-    return action === "PAUSE" ? "Түр зогсоолоо." : action === "RESUME" ? "Үргэлжлүүллээ." : "Цуцаллаа.";
+    return action === "PAUSE" ? "Түр зогсоолоо." : action === "RESUME" ? "Үргэлжлүүллээ." : action === "DELETE" ? "Устгалаа. Илгээсэн түүх хадгалагдана." : "Цуцаллаа.";
+  }, M);
+}
+
+export async function runScheduleNowAction(id: string, _: ActionState): Promise<ActionState> {
+  return run(async () => {
+    const a = await admin();
+    const n = await runScheduleNow(a, id);
+    return `${n} хүлээн авагчид одоо илгээхээр дараалалд орлоо. Товлол өөрчлөгдөөгүй.`;
+  }, M);
+}
+
+// ------------------------------------------------------------------ Notification Center: event rules & devices
+
+export async function saveEventRuleAction(event: string, _: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const a = await admin();
+    if (!isRuleEvent(event)) throw new DomainError("Үйл явдал олдсонгүй.");
+    const channel = str(fd, "channel");
+    const title = str(fd, "title").trim();
+    const body = str(fd, "body").trim();
+    if (title.length > 120 || body.length > 500) throw new DomainError("Гарчиг 120, текст 500 тэмдэгтээс ихгүй байна.");
+    if (/https?:\/\//i.test(title + body)) throw new DomainError("Загварт гадны холбоос оруулахгүй.");
+    await saveRule(event, { enabled: fd.get("enabled") === "on", channel: isChannel(channel) ? channel : "TIMELY", title: title || null, body: body || null }, a.id);
+    await audit(a.id, "NOTIFICATION_RULE_SAVED", "SETTING", event, { enabled: fd.get("enabled") === "on", channel });
+    return "Дүрмийг хадгаллаа.";
+  }, M);
+}
+
+/** Composer "Өөрийн төхөөрөмж рүү турших": the draft goes ONLY to the admin's own devices. */
+export async function composerTestPushAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const a = await admin();
+    const cfg = pushConfig();
+    if (!cfg.enabled) throw new DomainError(cfg.configured ? "Web Push унтраалттай байна (WEB_PUSH_ENABLED=false)." : "Сервер дээр Web Push тохируулаагүй байна.");
+    const devices = await prisma.pushSubscription.count({ where: { employeeId: a.id, isActive: true } });
+    if (!devices) throw new DomainError("Танд бүртгэлтэй төхөөрөмж алга. «Бүртгэл → Мэдэгдэл идэвхжүүлэх»-ээр бүртгүүлнэ үү.");
+    const title = str(fd, "title").trim().slice(0, 120) || "Туршилт";
+    const body = str(fd, "body").trim().slice(0, 500) || "Туршилтын мэдэгдэл";
+    await enqueue(prisma, [{ event: "TEST", channel: "WEB_PUSH", employeeId: a.id, source: "TEST", createdById: a.id, dedupeKey: `COMPOSERTEST:${a.id}:${crypto.randomUUID()}`, link: safeAppPath(str(fd, "link")) ?? "/notifications", title, body }]);
+    kickDispatcher();
+    return `Зөвхөн таны ${devices} төхөөрөмж рүү туршилт илгээгдэж байна.`;
+  }, M);
+}
+
+export async function adminRevokeDeviceAction(id: string, _: ActionState): Promise<ActionState> {
+  return run(async () => {
+    const a = await admin();
+    const n = await revokeSubscriptions({ ids: [id] }, "ADMIN_REVOKED");
+    if (!n) throw new DomainError("Идэвхтэй төхөөрөмж олдсонгүй.");
+    await audit(a.id, "PUSH_DEVICE_REVOKED", "PUSH_SUBSCRIPTION", id, { byAdmin: true });
+    return "Төхөөрөмжийг идэвхгүй болголоо.";
   }, M);
 }
 

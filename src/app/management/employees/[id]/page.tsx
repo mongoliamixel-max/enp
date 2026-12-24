@@ -18,6 +18,9 @@ import { accessStatus, employmentStatus } from "@/lib/employee-status";
 import { formatDateTime } from "@/lib/format";
 import { ROLE_LABELS, STATUS_LABELS, isAssigneeStatus } from "@/lib/constants";
 import { CodePanel } from "../code-panel";
+import { PasswordResetSheet } from "../password-reset-sheet";
+import { adminResetRightAction, resetPasswordAction } from "@/app/actions/password";
+import { resetPermission } from "@/server/password-admin";
 
 export const generateMetadata = adminTitle("Ажилтан");
 
@@ -32,6 +35,15 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
   });
   if (!e) notFound();
   const roles = e.roles.map((r) => r.role.code);
+  const meFlags = await prisma.employee.findUnique({ where: { id: me.id }, select: { canResetAdminPasswords: true } });
+  const canGrant = Boolean(meFlags?.canResetAdminPasswords);
+  const perm = resetPermission({ id: me.id, roles: me.roles, canResetAdminPasswords: canGrant }, { id: e.id, roles });
+  const resetBlocked =
+    perm === "self" ? "Өөрийн нууц үгийг «Бүртгэл» хэсгээс солино уу."
+    : perm === "admin-target" ? "Өөр админы нууц үг солихын тулд «Админы нууц үг солих» тусгай эрх шаардлагатай."
+    : !e.isActive ? "Хандалт хаагдсан ажилтны нууц үгийг солих боломжгүй."
+    : !e.passwordHash || (!e.loginName && !e.email) ? "Ажилтан бүртгэлээ идэвхжүүлээгүй. Доорх идэвхжүүлэх кодыг ашиглана уу."
+    : null;
   const [departments, managers, sessions, history] = await Promise.all([
     prisma.department.findMany({ orderBy: { name: "asc" } }),
     pickerPeople(me, "manager"),
@@ -107,11 +119,35 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
             </Card>
           </section>
 
+          {e.isActive && e.passwordHash && (
+            <section>
+              <SectionTitle>Нууц үг солих (админ)</SectionTitle>
+              <Card className="space-y-3 p-4">
+                <p className="text-[15px] text-muted-foreground">Ажилтны шинэ нууц үгийг шууд тохируулна. Ажилтан бүх төхөөрөмжөөс гарна.</p>
+                <PasswordResetSheet action={resetPasswordAction.bind(null, e.id)} name={e.fullName} account={e.loginName ?? e.email ?? "—"} blocked={resetBlocked} />
+                {roles.includes("SYSTEM_ADMIN") && (
+                  <div className="border-t border-border pt-3 text-[15px]">
+                    <p>
+                      «Админы нууц үг солих» тусгай эрх: <b>{e.canResetAdminPasswords ? "Байгаа" : "Байхгүй"}</b>
+                    </p>
+                    {canGrant ? (
+                      <ActionForm action={adminResetRightAction.bind(null, e.id, !e.canResetAdminPasswords)} className="mt-2">
+                        <SubmitButton size="sm" variant="outline">{e.canResetAdminPasswords ? "Эрхийг хасах" : "Эрх олгох"}</SubmitButton>
+                      </ActionForm>
+                    ) : (
+                      <p className="mt-1 text-sm text-muted-foreground">Энэ эрхийг зөвхөн уг эрхтэй админ олгоно.</p>
+                    )}
+                  </div>
+                )}
+              </Card>
+            </section>
+          )}
+
           {e.isActive && (
             <section>
-              <SectionTitle>{e.passwordHash ? "Нууц үг сэргээх" : "Бүртгэл идэвхжүүлэх"}</SectionTitle>
+              <SectionTitle>{e.passwordHash ? "Нууц үг сэргээх код" : "Бүртгэл идэвхжүүлэх"}</SectionTitle>
               <Card className="p-4">
-                <CodePanel action={issueCodeAction.bind(null, e.id)} label={e.dataSource === "TIMELY" ? "Түр нууц үг үүсгэх" : e.passwordHash ? "Сэргээх код үүсгэх" : "Идэвхжүүлэх код үүсгэх"} appUrl={appConfig().appUrl} />
+                <CodePanel action={issueCodeAction.bind(null, e.id)} label={e.dataSource === "TIMELY" ? "Түр нууц үг үүсгэх" : e.passwordHash ? "Сэргээх код үүсгэх" : "Идэвхжүүлэх код үүсгэх"} appUrl={appConfig().appUrl} kind={e.dataSource === "TIMELY" ? "timely" : e.passwordHash ? "reset" : "activate"} login={e.dataSource === "TIMELY" ? e.phone : e.loginName} />
               </Card>
             </section>
           )}

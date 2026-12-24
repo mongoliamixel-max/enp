@@ -12,6 +12,13 @@ import { audit } from "@/server/audit";
 import { AccessError, isAdmin, isManager, loadActor, type Actor } from "@/server/access";
 import { rateLimit } from "@/server/rate-limit";
 import { isProduction } from "@/server/env";
+import { revokeSubscriptions } from "@/server/push/webpush";
+import { safeAppPath } from "@/lib/notify-links";
+
+/** Request path set by middleware (an incoming header of the same name is always overwritten). */
+export const PATH_HEADER = "x-mixel-path";
+/** The only page usable while mustChangePassword is set (plus signing out). */
+export const PASSWORD_CHANGE_PATH = "/account/password";
 
 export const SESSION_COOKIE = "mixel_session";
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // absolute
@@ -104,22 +111,39 @@ export async function createSession(employeeId: string) {
 export async function destroySession() {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
-  if (token) await prisma.session.deleteMany({ where: { tokenHash: sha256(token) } });
+  if (token) {
+    const s = await prisma.session.findUnique({ where: { tokenHash: sha256(token) }, select: { id: true } });
+    // This browser must not receive the signed-out employee's private notifications.
+    if (s) await revokeSubscriptions({ sessionIds: [s.id] }, "LOGOUT");
+    await prisma.session.deleteMany({ where: { tokenHash: sha256(token) } });
+  }
   jar.delete(SESSION_COOKIE);
 }
 
-/** Invalidate every session of an employee (deactivation, password change). */
-export async function revokeSessions(employeeId: string, exceptCurrent = false) {
+/**
+ * Invalidate every session of an employee (deactivation, password change or
+ * reset). Push subscriptions registered from those sessions are deactivated
+ * too. Returns the number of sessions removed.
+ */
+export async function revokeSessions(employeeId: string, exceptCurrent = false): Promise<number> {
   if (!exceptCurrent) {
-    await prisma.session.deleteMany({ where: { employeeId } });
-    return;
+    await revokeSubscriptions({ employeeId }, "SESSIONS_REVOKED");
+    return (await prisma.session.deleteMany({ where: { employeeId } })).count;
   }
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  await prisma.session.deleteMany({ where: { employeeId, ...(token ? { tokenHash: { not: sha256(token) } } : {}) } });
+  const where = { employeeId, ...(token ? { tokenHash: { not: sha256(token) } } : {}) };
+  const ids = (await prisma.session.findMany({ where, select: { id: true } })).map((s) => s.id);
+  if (ids.length) await revokeSubscriptions({ sessionIds: ids }, "SESSIONS_REVOKED");
+  return (await prisma.session.deleteMany({ where })).count;
 }
 
-/** The signed-in, active employee, or null. Re-validated on every request. */
-export const getUser = cache(async (): Promise<Actor | null> => {
+/** Path of the current request as seen by middleware ("/" when unknown). */
+export async function currentPath(): Promise<string> {
+  return (await headers()).get(PATH_HEADER) || "/";
+}
+
+/** Session + employee of the request (no mustChangePassword gate). */
+const sessionActor = cache(async (): Promise<{ actor: Actor; sessionId: string } | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
   const session = await prisma.session.findUnique({ where: { tokenHash: sha256(token) } });
@@ -131,13 +155,35 @@ export const getUser = cache(async (): Promise<Actor | null> => {
     await prisma.session.update({ where: { id: session.id }, data: { lastSeenAt: new Date(now) } });
     await prisma.employee.update({ where: { id: actor.id }, data: { lastActivityAt: new Date(now) } });
   }
-  return actor;
+  return { actor, sessionId: session.id };
 });
 
+/**
+ * The signed-in, active employee, or null. Re-validated on every request.
+ * While an administrator-forced password change is pending, the employee
+ * counts as signed in ONLY on the password page (enforced for pages, server
+ * actions and API routes alike).
+ */
+export const getUser = cache(async (): Promise<Actor | null> => {
+  const s = await sessionActor();
+  if (!s) return null;
+  if (s.actor.mustChangePassword && (await currentPath()) !== PASSWORD_CHANGE_PATH) return null;
+  return s.actor;
+});
+
+/** Id of the current session (push subscriptions are bound to it). */
+export async function currentSessionId(): Promise<string | null> {
+  return (await sessionActor())?.sessionId ?? null;
+}
+
 export async function requireUser(): Promise<Actor> {
-  const u = await getUser();
-  if (!u) redirect("/login");
-  return u;
+  const s = await sessionActor();
+  if (!s) {
+    const path = safeAppPath(await currentPath());
+    redirect(path && path !== "/" ? `/login?next=${encodeURIComponent(path)}` : "/login");
+  }
+  if (s.actor.mustChangePassword && (await currentPath()) !== PASSWORD_CHANGE_PATH) redirect(PASSWORD_CHANGE_PATH);
+  return s.actor;
 }
 
 export async function requireManager(): Promise<Actor> {

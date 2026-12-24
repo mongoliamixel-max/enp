@@ -10,6 +10,8 @@ export type Actor = {
   lastName: string | null;
   roles: RoleCode[];
   departmentId: string | null;
+  /** Set by an administrative password reset: only the password page is usable until changed. */
+  mustChangePassword?: boolean;
 };
 
 export class AccessError extends Error {
@@ -32,6 +34,7 @@ export async function loadActor(employeeId: string): Promise<Actor | null> {
     lastName: e.lastName,
     departmentId: e.departmentId,
     roles: e.roles.map((r) => r.role.code).filter(isRoleCode),
+    mustChangePassword: e.mustChangePassword,
   };
 }
 

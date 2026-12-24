@@ -1,29 +1,33 @@
 import { adminPage, adminTitle } from "@/server/page-guards";
-import { pickerPeople } from "@/server/directory";
+import { composerAudience } from "@/server/notifications/schedules";
 import { getSettings, intSetting } from "@/server/settings";
 import { notificationsLive } from "@/server/timely/service";
-import { sendNotificationAction } from "@/app/actions/admin";
+import { composerTestPushAction, sendNotificationAction } from "@/app/actions/admin";
 import { PageHeader } from "@/components/page-header";
 import { Alert } from "@/components/ui/alert";
 import { ubDayKey } from "@/lib/format";
 import { NotificationForm } from "../notification-form";
+import { CenterTabs } from "../center-tabs";
 
 export const generateMetadata = adminTitle("Мэдэгдэл илгээх");
 
 export default async function NewNotificationPage() {
   const me = await adminPage();
-  const [people, s, live] = await Promise.all([pickerPeople(me, "notify"), getSettings(), notificationsLive()]);
+  const [{ people, audience }, s, live] = await Promise.all([composerAudience(me), getSettings(), notificationsLive()]);
   return (
     <>
-      <PageHeader title="Мэдэгдэл илгээх" back="/management/notifications" />
+      <PageHeader title="Notification Center" subtitle="Timely, Web Push эсвэл хоёуланг нь ашиглан мэдэгдэл илгээх, товлох." />
+      <CenterTabs active="compose" />
       {!live && (
         <Alert variant="warning" className="mb-4">
-          Жинхэнэ мэдэгдэл идэвхжээгүй байна. Илгээсэн мэдэгдэл түүхэнд «Туршилт (илгээгээгүй)» гэж бүртгэгдэх бөгөөд утсанд очихгүй. Идэвхжүүлэх: Timely тохиргоо.
+          Timely-ийн жинхэнэ илгээлт идэвхжээгүй байна. Timely сувгийн мэдэгдэл түүхэнд «Туршилт (илгээгээгүй)» гэж бүртгэгдэнэ. Идэвхжүүлэх: Timely тохиргоо. (Web Push үүнээс хамаарахгүй.)
         </Alert>
       )}
       <NotificationForm
         action={sendNotificationAction}
         people={people}
+        audience={audience}
+        testAction={composerTestPushAction}
         confirmAbove={intSetting(s["notify.confirmAbove"], 20, 1, 1000)}
         live={live}
         testMode={live && s["timely.notifyTestMode"] !== "false"}

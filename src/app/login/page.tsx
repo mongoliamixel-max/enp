@@ -4,12 +4,15 @@ import { getUser } from "@/server/auth";
 import { Logo } from "@/components/logo";
 import { LoginForm } from "./login-form";
 import { LogoutCleanup } from "./logout-cleanup";
+import { safeAppPath } from "@/lib/notify-links";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Нэвтрэх" };
 
-export default async function LoginPage() {
-  if (await getUser()) redirect("/");
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string | string[] }> }) {
+  const raw = (await searchParams).next;
+  const next = safeAppPath(Array.isArray(raw) ? raw[0] : raw) ?? "";
+  if (await getUser()) redirect(next || "/");
   return (
     <main className="pt-safe mx-auto flex min-h-dvh max-w-md flex-col justify-center px-5 py-10">
       <LogoutCleanup />
@@ -19,7 +22,7 @@ export default async function LoginPage() {
         <p className="mt-1 text-muted-foreground">Ажлын даалгавар, хүсэлт нэг дор</p>
       </div>
       <div className="rounded-[var(--radius-lg)] border border-border bg-white p-5">
-        <LoginForm />
+        <LoginForm next={next} />
       </div>
       <div className="mt-6 text-center text-[15px]">
         <p className="text-muted-foreground">Анх удаа нэвтэрч байна уу?</p>

@@ -3,9 +3,9 @@ import type { MetadataRoute } from "next";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "Mixel To-Do",
-    short_name: "Mixel To-Do",
-    description: "Mixel-ийн дотоод ажлын даалгавар, хүсэлтийн апп",
+    name: "Mixel",
+    short_name: "Mixel",
+    description: "Mixel-ийн дотоод ажлын даалгавар, хүсэлт, мэдэгдлийн апп",
     lang: "mn",
     dir: "ltr",
     start_url: "/",

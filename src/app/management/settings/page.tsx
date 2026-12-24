@@ -11,7 +11,10 @@ import { ActionForm, SubmitButton } from "@/components/ui/action-form";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Table, THead, TBody, TR, TH, TD } from "@/components/ui/table";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, ubDayKey } from "@/lib/format";
+import { btgtEnv, missingConfig } from "@/server/btgt/config";
+import { btgtCan } from "@/server/btgt/permissions";
+import { BtgtFeasibilityPanel } from "./btgt-feasibility";
 
 export const generateMetadata = adminTitle("Системийн тохиргоо");
 
@@ -52,12 +55,21 @@ const RUN_STATUS: Record<string, { label: string; variant: "success" | "warning"
   LOCKED: { label: "Давхцсан тул алгассан", variant: "outline" },
 };
 
+/** "operator" -> "op•••r": enough to recognise the account, never the full name. */
+function maskUser(u: string): string {
+  if (!u) return "";
+  if (u.length <= 3) return "•••";
+  return `${u.slice(0, 2)}•••${u.slice(-1)}`;
+}
+
 export default async function SettingsPage() {
-  await adminPage();
-  const [s, departments, runs] = await Promise.all([
+  const me = await adminPage();
+  const btgt = btgtEnv();
+  const [s, departments, runs, btgtConn] = await Promise.all([
     getSettings(),
     prisma.department.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, _count: { select: { employees: { where: { isActive: true } } } } } }),
     prisma.jobRun.findMany({ orderBy: { startedAt: "desc" }, take: 15 }),
+    prisma.btgtConnection.findUnique({ where: { id: "default" }, select: { status: true, lastLoginAt: true } }),
   ]);
   const issues = validateEnv();
   const app = appConfig();
@@ -177,6 +189,27 @@ export default async function SettingsPage() {
           </div>
         )}
       </section>
+
+      {btgtCan(me, "btgt.manage") && (
+        <section id="btgt-feasibility" className="mt-8">
+          <h2 className="mb-1 text-lg font-bold">BTGT интеграц → Системийн боломж судлах</h2>
+          <p className="mb-4 text-sm text-muted-foreground">
+            Техникийн боломжийн судалгаа (PoC). BTGT-ийн мэдээллийг зөвхөн уншина, MariaDB-д импортлохгүй, BTGT руу юу ч бичихгүй. Зөвхөн админ гараар ажиллуулна.
+          </p>
+          <BtgtFeasibilityPanel
+            info={{
+              baseUrl: URL.canParse(btgt.baseUrl) ? new URL(btgt.baseUrl).origin : "Хаяг буруу",
+              maskedUser: maskUser(btgt.username),
+              missing: missingConfig(btgt),
+              status: btgtConn?.status ?? "DISCONNECTED",
+              lastLoginAt: btgtConn?.lastLoginAt ? formatDateTime(btgtConn.lastLoginAt) : null,
+              explorerPages: btgt.explorerPages.length,
+              writeRequested: btgt.writeRequested,
+              today: ubDayKey(new Date()),
+            }}
+          />
+        </section>
+      )}
     </>
   );
 }

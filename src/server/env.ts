@@ -44,7 +44,7 @@ export function timelyMode(): "live" | "mock" {
 /** Remove known secrets from any text before it is logged or shown. */
 export function redact(text: string): string {
   let out = text;
-  for (const secret of [readTimelyKey().apiKey, process.env.TIMELY_API_KEY, process.env.APP_SECRET, process.env.CRON_SECRET, process.env.BTGT_USERNAME, process.env.BTGT_PASSWORD, process.env.BTGT_SESSION_ENCRYPTION_KEY]) {
+  for (const secret of [readTimelyKey().apiKey, process.env.TIMELY_API_KEY, process.env.APP_SECRET, process.env.CRON_SECRET, process.env.BTGT_USERNAME, process.env.BTGT_PASSWORD, process.env.BTGT_SESSION_ENCRYPTION_KEY, process.env.VAPID_PRIVATE_KEY]) {
     if (secret && secret.length >= 6) out = out.split(secret).join("[REDACTED]");
   }
   return out
@@ -81,6 +81,15 @@ export function validateEnv(): EnvIssue[] {
   if (prod && process.env.SEED_DEMO_PASSWORD) issues.push({ level: "warn", message: "Production орчинд SEED_DEMO_PASSWORD хэрэггүй — устгана уу" });
   if (t.notificationsEnabled && !t.apiKey) issues.push({ level: "warn", message: "TIMELY_NOTIFICATIONS_ENABLED=true боловч TIMELY_API_KEY хоосон" });
   const btgtKey = process.env.BTGT_SESSION_ENCRYPTION_KEY || "";
+  // Web Push is optional: misconfiguration never blocks startup, Timely keeps working.
+  const pushOn = process.env.WEB_PUSH_ENABLED === "true";
+  const vapidPub = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "";
+  const vapidPriv = process.env.VAPID_PRIVATE_KEY ?? "";
+  const vapidSubject = process.env.VAPID_SUBJECT ?? "";
+  if (pushOn && (!vapidPub || !vapidPriv)) issues.push({ level: "warn", message: "WEB_PUSH_ENABLED=true боловч NEXT_PUBLIC_VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY хоосон: Web Push ажиллахгүй (Timely хэвээр)" });
+  if (pushOn && !/^(mailto:|https:\/\/)/.test(vapidSubject)) issues.push({ level: "warn", message: "VAPID_SUBJECT нь mailto:... эсвэл https://... хэлбэртэй байх ёстой" });
+  if (vapidPriv && vapidPub && vapidPriv === vapidPub) issues.push({ level: "warn", message: "VAPID_PRIVATE_KEY нь нийтийн түлхүүртэй ижил байна — түлхүүрээ шалгана уу" });
+  if (pushOn && prod && !(process.env.APP_URL ?? "").startsWith("https://")) issues.push({ level: "warn", message: "Web Push болон PWA суулгалт HTTPS шаардана: APP_URL-ээ шалгана уу" });
   if (btgtKey && btgtKey.length < 16) issues.push({ level: "warn", message: "BTGT_SESSION_ENCRYPTION_KEY 16-аас дээш тэмдэгт байх ёстой (богино бол BTGT сесс хадгалагдахгүй)" });
   // Form URL and input names are discovered during login.
   if (process.env.BTGT_BASE_URL) {

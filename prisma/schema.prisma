@@ -75,44 +75,48 @@ model ManagerScope {
 // apart: employmentStatus/timely* come from Timely, isActive/accessSuspended/
 // passwordHash describe access to Mixel To-Do.
 model Employee {
-  id                   String      @id @default(uuid())
-  employeeCode         String      @unique
-  fullName             String
-  firstName            String?
-  lastName             String?
-  phone                String? // only for login-name suggestion; never shown in lists
-  email                String?     @unique
-  loginName            String?     @unique // chosen at activation
-  departmentId         String?
-  position             String?
-  managerId            String? // direct (responsible) manager, admin-managed
+  id                     String      @id @default(uuid())
+  employeeCode           String      @unique
+  fullName               String
+  firstName              String?
+  lastName               String?
+  phone                  String? // only for login-name suggestion; never shown in lists
+  email                  String?     @unique
+  loginName              String?     @unique // chosen at activation
+  departmentId           String?
+  position               String?
+  managerId              String? // direct (responsible) manager, admin-managed
   // ---- employment (from Timely or set by an administrator)
-  employmentStatus     String      @default("ACTIVE") // ACTIVE | SUSPENDED | TERMINATED
-  dataSource           String      @default("MANUAL") // MANUAL | TIMELY | MOCK | TEST
-  timelyEmployeeId     String?     @unique // Timely workerId (internal only, never shown)
-  timelyStatusLabel    String? // Timely employmentStatus label (Mongolian)
-  timelyLastSeenAt     DateTime?
-  timelyMissingCount   Int         @default(0) // consecutive complete syncs without this worker
-  timelySyncedAt       DateTime?
+  employmentStatus       String      @default("ACTIVE") // ACTIVE | SUSPENDED | TERMINATED
+  dataSource             String      @default("MANUAL") // MANUAL | TIMELY | MOCK | TEST
+  timelyEmployeeId       String?     @unique // Timely workerId (internal only, never shown)
+  timelyStatusLabel      String? // Timely employmentStatus label (Mongolian)
+  timelyLastSeenAt       DateTime?
+  timelyMissingCount     Int         @default(0) // consecutive complete syncs without this worker
+  timelySyncedAt         DateTime?
   // ---- application access
-  isActive             Boolean     @default(true) // false => no access at all
-  accessSuspended      Boolean     @default(false) // manual suspension; sync never lifts it
-  passwordHash         String? // null => pending activation
-  activatedAt          DateTime?
-  failedLoginCount     Int         @default(0)
-  lockedUntil          DateTime?
-  lastActivityAt       DateTime?
-  deactivatedAt        DateTime?
-  deactivationReason   String?     @db.VarChar(255)
+  isActive               Boolean     @default(true) // false => no access at all
+  accessSuspended        Boolean     @default(false) // manual suspension; sync never lifts it
+  passwordHash           String? // null => pending activation
+  activatedAt            DateTime?
+  failedLoginCount       Int         @default(0)
+  lockedUntil            DateTime?
+  lastActivityAt         DateTime?
+  deactivatedAt          DateTime?
+  deactivationReason     String?     @db.VarChar(255)
   // ---- administrator configuration
-  assignable           Boolean     @default(true) // may receive tasks
-  notificationsEnabled Boolean     @default(true) // may receive Timely notifications
-  isTestParticipant    Boolean     @default(false) // seeded/demo account: hidden from selectors
-  createdAt            DateTime    @default(now())
-  updatedAt            DateTime    @updatedAt
-  department           Department? @relation(fields: [departmentId], references: [id])
-  manager              Employee?   @relation("Manager", fields: [managerId], references: [id])
-  reports              Employee[]  @relation("Manager")
+  assignable             Boolean     @default(true) // may receive tasks
+  notificationsEnabled   Boolean     @default(true) // may receive Timely notifications
+  // ---- password management
+  mustChangePassword     Boolean     @default(false) // set by an administrative reset; enforced on the server
+  canResetAdminPasswords Boolean     @default(false) // may reset OTHER administrators' passwords (granted only by a holder)
+  passwordChangedAt      DateTime?
+  isTestParticipant      Boolean     @default(false) // seeded/demo account: hidden from selectors
+  createdAt              DateTime    @default(now())
+  updatedAt              DateTime    @updatedAt
+  department             Department? @relation(fields: [departmentId], references: [id])
+  manager                Employee?   @relation("Manager", fields: [managerId], references: [id])
+  reports                Employee[]  @relation("Manager")
 
   roles                  EmployeeRole[]
   managerScopes          ManagerScope[]
@@ -133,6 +137,8 @@ model Employee {
   timelyRequestEvents    TimelyRequestEvent[]             @relation("RequestEmployee")
   timelyRequestApprovals TimelyRequestEvent[]             @relation("RequestApprover")
   btgtEmployees          BtgtEmployee[]
+  pushSubscriptions      PushSubscription[]
+  inbox                  InboxNotification[]
 
   @@index([departmentId])
   @@index([isActive, employmentStatus])
@@ -320,6 +326,9 @@ model Notification {
   recipientCount Int? // Timely result.recipientCount of the request this row was in
   duplicate      Boolean                @default(false) // Timely replied duplicate: true
   isSimulated    Boolean                @default(false)
+  inboxId        String? // in-app inbox entry this delivery belongs to (one inbox entry, 1–2 channels)
+  deviceCount    Int? // WEB_PUSH: devices targeted / accepted by the push service
+  acceptedCount  Int?
   sentAt         DateTime?
   createdById    String?
   createdAt      DateTime               @default(now())
@@ -334,29 +343,38 @@ model Notification {
   @@index([batchId])
   @@index([scheduleId])
   @@index([createdAt])
+  @@index([inboxId])
+  @@index([channel, status, nextAttemptAt])
   @@map("notifications")
 }
 
 // Manual notifications sent later, once or repeatedly. Processed by the cron
 // scheduler (npm run jobs:run), so they work when nobody is logged in.
 model ScheduledNotification {
-  id          String                           @id @default(uuid())
-  title       String                           @db.VarChar(255)
-  body        String                           @db.Text
-  repeat      String                           @default("ONCE") // ONCE | WORKDAYS | WEEKLY
-  timeOfDay   String                           @db.VarChar(5) // HH:MM, Asia/Ulaanbaatar
-  weekdays    String?                          @db.VarChar(20) // "1,2,3,4,5" (0 = Sunday)
-  startDate   String                           @db.VarChar(10) // YYYY-MM-DD (ONCE: the day)
-  status      String                           @default("ACTIVE") // ACTIVE | PAUSED | CANCELLED | COMPLETED
-  nextRunAt   DateTime?
-  lastRunAt   DateTime?
-  runCount    Int                              @default(0)
-  createdById String?
-  createdAt   DateTime                         @default(now())
-  updatedAt   DateTime                         @updatedAt
-  createdBy   Employee?                        @relation(fields: [createdById], references: [id])
-  recipients  ScheduledNotificationRecipient[]
-  deliveries  Notification[]
+  id              String                           @id @default(uuid())
+  title           String                           @db.VarChar(255)
+  body            String                           @db.Text
+  repeat          String                           @default("ONCE") // ONCE | WORKDAYS | WEEKLY | DAILY | MONTHLY | INTERVAL
+  timeOfDay       String                           @db.VarChar(5) // HH:MM, Asia/Ulaanbaatar (first time)
+  extraTimes      String?                          @db.VarChar(60) // more HH:MM times for DAILY/WORKDAYS/WEEKLY ("12:00,17:30")
+  monthDays       String?                          @db.VarChar(100) // MONTHLY: "1,15,L" (L = last day)
+  intervalMinutes Int? // INTERVAL: >= 60
+  endDate         String?                          @db.VarChar(10) // optional last day YYYY-MM-DD
+  channel         String                           @default("TIMELY") // TIMELY | WEB_PUSH | BOTH
+  link            String?                          @db.VarChar(300) // in-app destination (validated path)
+  category        String?                          @db.VarChar(40)
+  weekdays        String?                          @db.VarChar(20) // "1,2,3,4,5" (0 = Sunday)
+  startDate       String                           @db.VarChar(10) // YYYY-MM-DD (ONCE: the day)
+  status          String                           @default("ACTIVE") // ACTIVE | PAUSED | CANCELLED | COMPLETED
+  nextRunAt       DateTime?
+  lastRunAt       DateTime?
+  runCount        Int                              @default(0)
+  createdById     String?
+  createdAt       DateTime                         @default(now())
+  updatedAt       DateTime                         @updatedAt
+  createdBy       Employee?                        @relation(fields: [createdById], references: [id])
+  recipients      ScheduledNotificationRecipient[]
+  deliveries      Notification[]
 
   @@index([status, nextRunAt])
   @@index([createdById])
@@ -372,6 +390,61 @@ model ScheduledNotificationRecipient {
   @@id([scheduleId, employeeId])
   @@index([employeeId])
   @@map("scheduled_notification_recipients")
+}
+
+// ============================================================ WEB PUSH & INBOX
+
+// One browser push subscription (one device/browser profile). The endpoint
+// is unique: when another employee signs in on the same browser and enables
+// notifications, the row is re-assigned to them. Bound to the session that
+// created it: signing out / session revocation deactivates it.
+model PushSubscription {
+  id            String    @id @default(uuid())
+  employeeId    String
+  sessionId     String? // Session.id that registered it (no FK: sessions are deleted)
+  endpointHash  String    @unique @db.VarChar(64) // sha256(endpoint)
+  endpoint      String    @db.Text
+  p256dh        String    @db.VarChar(255)
+  auth          String    @db.VarChar(255)
+  deviceLabel   String?   @db.VarChar(120)
+  userAgent     String?   @db.VarChar(255)
+  origin        String?   @db.VarChar(255) // application origin it was created on
+  isActive      Boolean   @default(true)
+  revokedAt     DateTime?
+  revokeReason  String?   @db.VarChar(120)
+  failureCount  Int       @default(0)
+  lastSeenAt    DateTime  @default(now())
+  lastSuccessAt DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  employee      Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, isActive])
+  @@index([sessionId])
+  @@map("push_subscriptions")
+}
+
+// In-app Notification Center entry. Exists independently of the delivery
+// channel (Timely / Web Push), so history is kept even without a device.
+model InboxNotification {
+  id         String    @id @default(uuid())
+  employeeId String
+  title      String    @db.VarChar(255)
+  body       String    @db.Text
+  category   String    @db.VarChar(40) // event type (TASK_ASSIGNED, MANUAL, ...)
+  link       String?   @db.VarChar(300) // validated in-app path
+  entityType String?   @db.VarChar(20)
+  entityId   String?
+  source     String    @db.VarChar(20)
+  dedupeKey  String    @unique
+  readAt     DateTime?
+  clickedAt  DateTime?
+  createdAt  DateTime  @default(now())
+  employee   Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, createdAt])
+  @@index([employeeId, readAt])
+  @@map("inbox_notifications")
 }
 
 // ============================================================ AUTOMATION
