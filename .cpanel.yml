@@ -1,0 +1,9 @@
+---
+# cPanel Git Version Control → Manage → Pull or Deploy → "Deploy HEAD Commit".
+# Runs from the repository root ($HOME/repositories/enp). Everything it installs
+# is prebuilt and committed in cpanel/build (no npm, Node.js or Composer here).
+deployment:
+  tasks:
+    - export DEPLOYPATH=$HOME/enp.mn
+    - export PRIVATEPATH=$HOME/enp-private
+    - /bin/bash cpanel/deploy.sh

@@ -1,154 +1,214 @@
-# Datacom Webhost Pro (cPanel) дээр байршуулах
+# Mixel ENP — cPanel дээр байршуулах (Git, Terminal-гүй)
 
-Энэ заавар Mixel To-Do-г **тусдаа subdomain** (жишээ нь `todo.mixel.mn`), **тусдаа хавтас**, **тусдаа MySQL сан**-д байршуулна. Одоо ажиллаж буй вэб сайтад хүрэхгүй. Доорх `USER`, `todo.mixel.mn`, сангийн нэрийг өөрийнхөөрөө солино.
+`https://enp.mn` дээр **React + PHP** хувилбарыг cPanel-ийн **Git Version Control**-оор байршуулна.
+Сервер дээр Node.js, npm, Composer, SSH, Terminal **хэрэггүй**: бэлэн build (`cpanel/build`, дотроо
+`vendor/`-той) Git-д орсон байдаг.
 
-> Хостинг дээр юу ч хийхээс өмнө cPanel-ийн *Backup* хэсгээс бүрэн нөөц авахыг зөвлөнө.
+> Имэйлийн DNS (MX, SPF, DKIM) болон Zone Editor-т **огт хүрэхгүй**.
 
-## 0. Нийцлийн шалгалт
+Доорх `$HOME` нь таны home хавтас (жишээ: `/home/mixel`). File Manager-ийн зүүн дээд буланд харагдана.
+**Cron болон `.env` дотор `$HOME` биш, бүтэн замаа бичнэ.**
 
-| Шаардлага | Хаанаас шалгах |
-|---|---|
-| cPanel-д **Application Manager** (эсвэл *Setup Node.js App*) байгаа | cPanel → Software |
-| Node.js **20.9+** (22 зөвлөнө) | Application Manager-ийн Node хувилбарын жагсаалт, эсвэл Terminal: `ls /opt/cpanel/ \| grep nodejs` |
-| MySQL 5.7+/8 эсвэл MariaDB 10.4+ | cPanel → MySQL Databases (доод хэсэгт хувилбар) |
-| Terminal эсвэл SSH (npm, build-д) | cPanel → Advanced → Terminal |
-| Cron Jobs | cPanel → Advanced → Cron Jobs |
-| Санах ой: build-д ~1.5–2 GB | Хостингийн багц; хүрэлцэхгүй бол 6-р алхмын тайлбар |
+## 0. Юу хаана байх вэ
 
-## 1. Subdomain ба SSL
+| Зам | Агуулга | Вэбээс харагдах уу |
+|---|---|---|
+| `$HOME/repositories/enp` | Git repository (cPanel-ийн clone) | Үгүй |
+| `$HOME/repositories/enp/.env` | **Production тохиргоо** (гараар үүсгэсэн, Git-д байхгүй) | Үгүй |
+| `$HOME/enp.mn` | Document Root: `index.html`, `assets/`, `api/index.php`, `.htaccess` … | Тийм |
+| `$HOME/enp-private/backend` | PHP код, `vendor/`, cron, SQL, `storage/logs` | Үгүй |
+| `$HOME/enp-private/backend.prev` | Өмнөх хувилбар (буцаахад) | Үгүй |
 
-1. cPanel → **Domains** → *Create A New Domain* → `todo.mixel.mn`. *Share document root* сонголтыг **унтраана**; document root жишээ нь `/home/USER/todo.mixel.mn` (апп өөрөө өөр хавтаст байна).
-2. DNS нь Datacom дээр бол автоматаар үүснэ; өөр газар бол `todo` A бичлэгийг хостингийн IP руу заана.
-3. cPanel → **SSL/TLS Status** → `todo.mixel.mn` → *Run AutoSSL*. HTTPS ажиллахаас нааш PWA суулгах боломжгүй.
+Ажиллах дараалал: **Update from Remote** (GitHub → repository) → **Deploy HEAD Commit**
+(`.cpanel.yml` → `cpanel/deploy.sh` → `enp.mn` ба `enp-private`).
 
-## 2. Код байршуулах
+**Яагаад Document Root-ийг `repositories/enp` болгож болохгүй вэ?** Тэр хавтсыг вэб сервер уншиж
+чаддаггүй (`Server unable to read htaccess file` → 403), мөн `.git`, эх код, `.env` ил гарах эрсдэлтэй.
 
-Апп-ын хавтас: `/home/USER/mixel-todo` (public_html-ээс **гадна**).
+## 1. Эхлэхээс өмнө (нэг удаа)
 
-**Git ашиглах бол** (cPanel → Git Version Control эсвэл Terminal):
-```bash
-cd ~ && git clone <таны-repo-хаяг> mixel-todo
-```
+1. **Нөөц:** phpMyAdmin → сангаа сонгоод **Export → Quick → SQL**. File Manager-ээс `enp.mn`, `.env`-ээ татаж авна.
+2. **Хуучин Passenger/Node апп:** cPanel → **Application Manager** (эсвэл *Setup Node.js App*) → `enp.mn`
+   бүртгэлтэй бол **устгана/зогсооно**. Энэ нь өмнөх «application startup error»-ын шалтгаан.
+   `.htaccess` дахь үлдэгдэл Passenger мөрүүдийг deploy өөрөө цэвэрлэнэ (хуучин файл `enp-private/htaccess.prev`-д үлдэнэ).
+3. **Domains** → `enp.mn` → Document Root = **`enp.mn`** (`$HOME/enp.mn`).
 
-**Архиваар** (компьютер дээрээ PowerShell):
-```powershell
-git archive --format=zip -o mixel-todo.zip HEAD
-```
-cPanel → File Manager → `/home/USER/mixel-todo` хавтас үүсгэж zip-ээ upload хийгээд *Extract*. `node_modules`, `.next`, `.env`, `prisma/*.db`-г **upload хийхгүй**.
+## 2. PHP хувилбар ба өргөтгөл
+
+1. **MultiPHP Manager** → `enp.mn` → **PHP 8.3** (8.4 болно) → Apply.
+2. **Select PHP Version → Extensions**:
+   - **Заавал:** ctype, curl, dom, fileinfo, gd, iconv, json, libxml, mbstring, openssl, pdo,
+     pdo_mysql, simplexml, xml, xmlreader, xmlwriter, zip, zlib
+   - Байвал сайн: gmp, bcmath, intl, sodium
+
+   Энэ цэс байхгүй, эсвэл өргөтгөл дутуу бол Datacom-ын тусламжид хандана.
 
 ## 3. MySQL сан
 
-1. cPanel → **MySQL Databases**: шинэ сан `USER_mixeltodo`, шинэ хэрэглэгч `USER_mixelapp` (хүчтэй нууц үг), хэрэглэгчийг санд нэмэхдээ **ALL PRIVILEGES** (зөвхөн энэ санд).
-2. cPanel → **phpMyAdmin** → зүүн талаас `USER_mixeltodo` → **Import** → `database/database.sql` → Go.
-   - Файл `CREATE DATABASE`, `DROP` агуулахгүй, зөвхөн сонгосон санд хүснэгт үүсгэнэ.
-   - Ажилтан, нууц үг, түлхүүр агуулахгүй (эрх, анхны тохиргоо л бий).
-   - `_prisma_migrations` хүснэгтэд baseline бичлэг орсон тул дараа нь `prisma migrate deploy` санг «шинэчлэгдсэн» гэж танина.
+**A. Сан аль хэдийн ажиллаж байгаа бол:** юу ч импортлохгүй. PHP хувилбар Next.js-тэй ижил хүснэгт,
+ID, нууц үгийн hash ашиглана. phpMyAdmin → `_prisma_migrations` хүснэгтэд эдгээр байгааг шалгана:
+`20261222120000_mysql_baseline`, `20261223120000_btgt_sales`, `20261224120000_pwa_push_inbox`.
+Сүүлийн хоёрын аль нэг дутуу бол **зөвхөн түүнийг** `cpanel/build/private/backend/database/prisma/`-аас импортлоно.
 
-> phpMyAdmin ашиглахгүй бол: 5-р алхмын дараа Terminal дээр `npx prisma migrate deploy` нь ижил үр дүнтэй.
-> Хэрэв сан аль хэдийн хүснэгттэй боловч `_prisma_migrations` байхгүй бол (гараар үүсгэсэн): `npx prisma migrate resolve --applied 20261222120000_mysql_baseline`.
+**B. Шинэ, хоосон сан бол:**
+1. **MySQL Databases** → сан үүсгэх (жишээ `mixel_mixel_todo`) → хэрэглэгч үүсгэх (`mixel_app`) →
+   *Add User To Database* → **ALL PRIVILEGES** (зөвхөн энэ санд).
+2. **phpMyAdmin** → шинэ сангаа сонгох → **Import** → `database/database.sql`. Дүүрэн санд **бүү** импортло.
 
-## 4. Орчны хувьсагч (`.env`)
+**Аль ч тохиолдолд:** дараа нь `php-app/backend/database/migrations/20261225_001_attendance_compliance.sql`-ийг
+импортлоно. Зөвхөн 4 шинэ хүснэгт нэмнэ, давтан импортлоход аюулгүй. Импортлоогүй бол зөвхөн
+*Ирцийн хяналт* хуудас ажиллахгүй.
 
-Апп-ын хавтаст `/home/USER/mixel-todo/.env` файл үүсгэнэ (File Manager → New File), эрхийг **600** болгоно (Permissions). Cron-оор ажиллах скрипт ч энэ файлаас уншина.
+(Файлуудыг GitHub-аас, эсвэл File Manager → `repositories/enp` дотроос татаж авна.)
 
-```ini
-APP_NAME="Mixel To-Do"
-APP_ENV=production
-APP_URL=https://todo.mixel.mn
-TZ=Asia/Ulaanbaatar
-APP_SECRET=<48+ санамсаргүй тэмдэгт>
-DATABASE_URL="mysql://USER_mixelapp:НУУЦ_ҮГ@localhost:3306/USER_mixeltodo?connection_limit=5"
-SCHEDULER_ENABLED=false
-TIMELY_API_BASE_URL=https://api.timely.mn/openapi
-TIMELY_API_KEY=<Timely түлхүүр — зөвхөн энд>
-TIMELY_EMPLOYEE_SYNC_ENABLED=false
-TIMELY_NOTIFICATIONS_ENABLED=false
-TIMELY_AUTOMATION_ENABLED=false
-```
-- `APP_SECRET` үүсгэх (Terminal): `openssl rand -base64 48`
-- Нууц үгэнд `@ : / # ? %` байвал URL-encode хийнэ.
-- `SEED_DEMO_PASSWORD`, `SHOW_TEST_ACCOUNTS`-ийг production-д бүү тохируул.
-- Timely-н гурван switch-ийг эхлээд `false` байлгаж, апп хэвийн ажилласны дараа нэг нэгээр асаана.
-- Application Manager-ийн *Environment Variables* хэсэгт ижил утгыг давхар оруулж болно (тэнд оруулсан утга `.env`-ээс давуу).
+## 4. `.env` файл
 
-## 5. Application Manager-т бүртгэх
+**Байршил:** `$HOME/repositories/enp/.env`. Апп болон cron хоёулаа эндээс уншина. cPanel-ийн *Environment
+Variables* цэс, Composer, Terminal **шаардлагагүй**.
 
-cPanel → **Application Manager** → *Register Application*:
+1. File Manager → баруун дээд **Settings → Show Hidden Files** асаана.
+2. Бэлэн production `.env`-ээ `repositories/enp` хавтсанд **Upload** хийнэ. Шинээр үүсгэх бол **+ File** → `.env`.
+   > ⚠️ `.env.example`-ийг **Rename хийж, засаж болохгүй** (Git өөрчлөлт гэж үзэж Deploy товч идэвхгүй
+   > болно). Агуулгыг нь шинэ файл руу хуулна.
+3. `.env` дээр баруун товч → **Change Permissions → 600** (зөвхөн User: Read, Write).
 
-| Талбар | Утга |
+Хайх дараалал: `$HOME/repositories/enp/.env` → `$HOME/enp-private/.env`. Аль нэгийг л ашиглана.
+
+**Хамгаалалт:** `.env` нь `.gitignore`-д байгаа тул *Update from Remote* түүнийг дарж бичихгүй, устгахгүй.
+Deploy скрипт `.env`-ийг хуулахгүй, өөрчлөхгүй; `enp.mn` руу хэзээ ч орохгүй. Харин cPanel-д repository-г
+**устгаад дахин clone хийвэл** `.env` хамт устаж болзошгүй — өмнө нь татаж ав.
+
+Next.js-ийн `.env`-ийн нэрс **хэвээр** ажиллана:
+
+| Нэр | Тайлбар |
 |---|---|
-| Application Name | `mixel-todo` |
-| Deployment Domain | `todo.mixel.mn` |
-| Base Application URL | `/` |
-| Application Path | `mixel-todo` (home-оос харьцангуй) |
-| Deployment Environment | Production |
+| `APP_ENV` | `production` |
+| `APP_URL` | `https://enp.mn` (төгсгөлд `/` үгүй) |
+| `APP_SECRET` | 32+ тэмдэгт. Хуучин утгаа **хэвээр** үлдээнэ |
+| `DATABASE_URL` | `mysql://ХЭРЭГЛЭГЧ:НУУЦ_ҮГ@localhost:3306/САН`. Нууц үгийн `@ : / # ? %` тэмдэгтийг URL-encode хийнэ (`@` → `%40`, `#` → `%23`) |
+| `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | `DATABASE_URL`-ийн оронд (encode хэрэггүй). Хоёулаа байвал `DATABASE_URL` давуу |
+| `TIMELY_API_BASE_URL`, `TIMELY_API_KEY` | Timely холболт |
+| `TIMELY_MOCK` | Production-д **`false`**. API key хоосон, энэ мөр байхгүй бол туршилтын хуурамч өгөгдөл гарна |
+| `TIMELY_EMPLOYEE_SYNC_ENABLED`, `TIMELY_NOTIFICATIONS_ENABLED`, `TIMELY_AUTOMATION_ENABLED` | Эхлээд `false`, шалгасны дараа `true` |
+| `WEB_PUSH_ENABLED`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Хуучин хос түлхүүрээ хэвээр. `NEXT_PUBLIC_VAPID_PUBLIC_KEY` нэр бас болно |
+| `BTGT_*` | BTGT (зөвхөн унших). `BTGT_SESSION_ENCRYPTION_KEY` 16+ тэмдэгт |
+| `CRON_ENABLED` | `false` бол cron юу ч хийхгүй |
 
-Passenger нь `app.js`-ийг эхлүүлэх файлаар ашиглана; порт хостоос автоматаар оноогдоно (код тогтмол порт ашиглахгүй).
+Бүх хувьсагч: `php-app/deploy/private/.env.example`. PHP-д хэрэггүй хуучин нэрс (`SCHEDULER_ENABLED`,
+`CRON_SECRET`, `APP_NAME`, `TZ`) үлдэж болно — нөлөөгүй.
 
-*(CloudLinux-ийн «Setup Node.js App» байвал: Application root `mixel-todo`, URL `todo.mixel.mn`, Startup file `app.js`, Node 20+/22.)*
+## 5. Git repository ба салбар
 
-## 6. Хамаарал суулгах, build
+cPanel → **Git Version Control** → `enp` → **Manage**:
 
-Terminal дээр (Node замыг 9-р алхмаас олно):
+1. **Basic Information → Checked-Out Branch**: `.cpanel.yml` болон `cpanel/build` агуулсан салбар байх ёстой.
+2. **Pull or Deploy** таб → **Update from Remote**.
+3. *Deploy HEAD Commit* идэвхгүй бол: сонгосон салбарт `.cpanel.yml` алга, эсвэл сервер дээр Git-ийн файл
+   гараар засагдсан байна (7-р хэсгийн хүснэгт).
 
-```bash
-cd ~/mixel-todo
-export PATH=/opt/cpanel/ea-nodejs22/bin:$PATH     # таны хувилбарын зам
-node -v                                           # 20.9+ байх ёстой
-npm ci                                            # prisma generate автоматаар ажиллана
-npx prisma migrate status                         # "up to date" гэж гарна
-NODE_OPTIONS=--max-old-space-size=2048 npm run build
-mkdir -p logs
+## 6. Эхний deploy
+
+1. **Deploy HEAD Commit** дарна (хэдэн арван секунд). *Last Deployment Information* шинэчлэгдэнэ.
+2. File Manager → `$HOME/enp-private/backend/storage/logs/deploy.log` нээнэ. Дотор нь:
+   - PHP, өргөтгөл, `.env`, сан, migration — `[OK]` / `[ДУТУУ]`
+   - **таны серверт таарсан бэлэн Cron команд** (8-р хэсэг)
+
+   Дэлгэрэнгүй лог: `$HOME/.cpanel/logs/` доторх `vc_…_git_deploy.log`.
+3. Түр `index.html` аппын жинхэнэ хуудсаар **солигдсон** байна. `.well-known` болон бусад файл хэвээр.
+4. **SSL/TLS Status → `enp.mn` → Run AutoSSL**. HTTPS ажиллахаас нааш нэвтрэлт, PWA ажиллахгүй.
+5. `https://enp.mn/api/auth/me` → `{"ok":true,"data":{"user":null}}` гарвал API, `.env` уншигдаж байна.
+6. `https://enp.mn` → хуучин нэвтрэх нэр, нууц үгээр орно.
+
+`.env` байхгүй үед л `https://enp.mn/enp-check.php` шалгах хуудас гарна; `.env` тавиад дахин deploy
+хийхэд өөрөө алга болно. Дахин харах бол `$HOME/enp-private/enable-check` нэртэй хоосон файл үүсгээд deploy хийнэ.
+
+### Шинэ сангийн эхний админ
+
+Хэрэглэгчгүй шинэ сан бол cron-оор **нэг удаа** (`PHP_ЗАМ`, `HOME`-ийг `deploy.log`-оос авна):
+
 ```
-- Application Manager-ийн *Ensure dependencies* товч `npm install` ажиллуулдаг; build-ийг Terminal-аас хийнэ.
-- Build санах ойн хязгаараар зогсвол (`Killed`): `--max-old-space-size=1536` болгож дахин оролдох, эсвэл хостингийн дэмжлэгээс түр санах ой нэмүүлэх. Build-ийг өөр (Linux) машин дээр хийж `.next`-ийг upload хийж болох ч Prisma engine-ийн платформ таарах ёстой тул сервер дээр build хийхийг зөвлөнө.
-
-## 7. Эхлүүлэх, шалгах
-
-1. Application Manager → апп → **Restart** (код/`.env` өөрчлөгдөх бүрт).
-2. `https://todo.mixel.mn/login` нээгдэх ёстой.
-3. Анхны админ (Terminal): `npm run admin:create -- "Овог Нэр"` → гарсан кодоор `https://todo.mixel.mn/activate`.
-4. `https://todo.mixel.mn/management/timely` → *Холболт шалгах*.
-
-**Лог:** Application Manager → апп → logs, эсвэл `~/mixel-todo/logs/`; Passenger алдаа: cPanel → *Errors*. Сервер асахгүй бол `[env] ERROR` мөрийг хайна (жишээ нь APP_SECRET богино, APP_URL https биш, DATABASE_URL буруу).
-
-## 8. Cron (товлосон ажил)
-
-cPanel → **Cron Jobs** → *Add New Cron Job* → **5 минут тутам** (`*/5 * * * *`):
-
-```bash
-cd /home/USER/mixel-todo && PATH=/opt/cpanel/ea-nodejs22/bin:$PATH npm run -s jobs:run >> logs/cron.log 2>&1
+PHP_ЗАМ HOME/enp-private/backend/cron/create-admin.php "Овог Нэр" >> HOME/enp-private/backend/storage/logs/admin.log 2>&1
 ```
-- Нэг ажиллахад: товлосон мэдэгдэл → ажилтны синк (хугацаа болсон бол) → ирсэн/явсан цагийн сануулга → хугацааны сануулга → мэдэгдлийн дараалал.
-- Давхар эхэлбэл нэг нь «LOCKED» болж алгасна (өгөгдлийн сангийн түгжээ). Хэн ч нэвтрээгүй үед ажиллана.
-- Сануулгын анхдагч цагууд (09:05, 09:20, 18:10, 18:30) 5 минутын хуваарьтай таарна. Өөр цаг сонговол дараагийн cron-оор (5 мин дотор) илгээгдэнэ.
-- Шалгах: `npm run -s jobs:dry-run` (юу ч илгээхгүй), `tail -n 50 logs/cron.log`, эсвэл `/management/settings` → *Товлосон ажил*.
-- `logs/cron.log` томорвол үе үе хоосолно: `: > logs/cron.log`.
 
-## 9. Node.js-ийн замыг олох
+`admin.log`-д гарсан нэг удаагийн кодоор `https://enp.mn/activate` дээр нэвтрэх нэр, нууц үгээ үүсгэнэ.
+Дараа нь **cron болон `admin.log`-оо устгана**. Идэвхтэй админ байвал энэ скрипт юу ч хийхгүй.
 
-```bash
-ls -d /opt/cpanel/ea-nodejs*/bin        # Application Manager (EasyApache) — жишээ: /opt/cpanel/ea-nodejs22/bin
-ls -d /opt/alt/alt-nodejs*/root/usr/bin # CloudLinux "Setup Node.js App"
-which node; node -v                     # Terminal-д аль хэдийн PATH-д байвал
+## 7. Дараагийн шинэчлэлтүүд
+
+**Хөгжүүлэгчийн компьютер дээр:**
+
+```powershell
+cd php-app\frontend
+npm run package:cpanel     # React build + production vendor → cpanel/build
+npm run check:cpanel       # build шинэ эсэхийг шалгана
 ```
-CloudLinux дээр апп-ын хуудсанд харагдах `source /home/USER/nodevenv/mixel-todo/22/bin/activate` командыг `cd`-ийн дараа cron-д нэмж болно.
+Дараа нь `cpanel/build`-ийг эх кодын хамт commit хийж push хийнэ.
 
-## 10. Шинэчлэх
+**cPanel дээр:** **Update from Remote** → **Deploy HEAD Commit**. Энэ хоёр товч код шинэчлэхэд **хангалттай**.
+(*Update from Remote* дангаараа сайтыг өөрчлөхгүй.)
 
-```bash
-cd ~/mixel-todo
-git pull                          # эсвэл шинэ архив extract
-export PATH=/opt/cpanel/ea-nodejs22/bin:$PATH
-npm ci
-npx prisma migrate deploy         # шинэ migration л ажиллана, өгөгдөл устгахгүй
-NODE_OPTIONS=--max-old-space-size=2048 npm run build
-```
-Дараа нь Application Manager → **Restart**.
+Нэмэлт алхам шаардах тохиолдол:
 
-## 11. Нөөц ба буцаах
+| Тохиолдол | Юу хийх |
+|---|---|
+| Шинэ SQL migration (`deploy.log`: «дутуу») | phpMyAdmin → Import |
+| Шинэ `.env` хувьсагч | File Manager-ээр нэмнэ |
+| Deploy товч идэвхгүй, «uncommitted changes» | `repositories/enp` доторх Git-ийн файлыг гараар засаж/устгасан. Буцааж анхны байдалд оруулна (`.env` нөлөөлөхгүй) |
 
-- **Сан:** phpMyAdmin → `USER_mixeltodo` → Export (Quick, SQL) өдөр бүр/шинэчлэлийн өмнө; эсвэл cPanel → Backup → *Download a MySQL Database Backup*.
-- **Код:** Git commit/tag; архив ашигласан бол өмнөх zip-ээ хадгална.
-- **Буцаах:** өмнөх кодоо сэргээгээд `npm ci && npm run build` → Restart. Migration-ийг буцаах шаардлагатай бол шинэчлэлийн өмнөх SQL нөөцөөс сэргээнэ.
-- `.env` файлыг тусад нь аюулгүй газар хадгална (Git-д хэзээ ч бүү оруул).
+`repositories/enp`, `enp.mn`, `enp-private/backend` доторх файлыг сервер дээр гараар **бүү зас** — дараагийн
+deploy дарж бичнэ. `enp.mn/assets` дотор хуучин build файлууд үлддэг; хоргүй.
+
+### Буцаах
+
+- **Код:** GitHub дээр `git revert` → *Update from Remote* → *Deploy HEAD Commit*.
+- **Яаралтай (зөвхөн backend):** File Manager → `enp-private` → `backend`-ийг `backend.bad`, `backend.prev`-ийг `backend` болгож Rename.
+- Сангийн өөрчлөлт зөвхөн хүснэгт **нэмдэг** тул буцаах шаардлагагүй.
+
+## 8. Cron: товлосон мэдэгдэл ба Timely синк
+
+**Нэг** cron бүгдийг хийнэ: товлосон мэдэгдэл, Timely ажилтны синк, ирсэн/явсан цагийн сануулга, ирцийн
+хяналт, Timely хүсэлтийн мэдэгдэл, BTGT синк, хугацааны сануулга, илгээх дараалал.
+
+1. Командыг `deploy.log`-оос **хуулна**. Хэлбэр (home нь `/home/mixel` үед):
+   ```
+   /opt/cpanel/ea-php83/root/usr/bin/php /home/mixel/enp-private/backend/cron/jobs.php >> /home/mixel/enp-private/backend/storage/logs/cron.log 2>&1
+   ```
+2. Эхлээд `jobs.php`-ийн ард ` --dry-run` нэмж нэг удаа ажиллуулна. `cron.log`-д `DRY-RUN SUCCESS` гарах ёстой
+   (юу ч илгээхгүй). Дараа нь тэр cron-ыг устгана.
+3. **Хуучин Next.js-ийн cron/сервер хаа нэгтээ ажиллаж байвал зогсооно** — давхар илгээхээс сэргийлнэ.
+4. **Cron Jobs** → **Once Per Five Minutes** (`*/5 * * * *`) → командаа `--dry-run`-гүй тавина.
+
+- `.env`-ийг автоматаар олно; `cd` болон хувьсагч бичих хэрэггүй.
+- Давхар эхэлбэл нэг нь `LOCKED` гэж алгасна.
+- Түр зогсоох: `.env` → `CRON_ENABLED=false`.
+- `deploy.log`-д PHP CLI олдоогүй бол Datacom-оос «PHP 8.3 **CLI**-ийн бүтэн зам»-ыг асууна. `cgi-fcgi` тохирохгүй.
+
+## 9. Ажиллаж байгааг шалгах
+
+- [ ] `https://enp.mn` — нэвтрэх хуудас; `/tasks` дээр refresh хийхэд 404 гарахгүй
+- [ ] `https://enp.mn/.env` → 403; `http://enp.mn` → `https`
+- [ ] Хуучин нууц үгээр нэвтэрсэн; энгийн ажилтан `/management` нээж чадахгүй
+- [ ] `/management/timely` → **Холболт шалгах**
+- [ ] `/management/notifications/new` → **зөвхөн өөртөө** мэдэгдэл; 10 минутын дараа товлосон мэдэгдэл
+- [ ] `/management/sales-analytics` → BTGT холболт
+- [ ] Утсанд суулгаж (Add to Home Screen) → Бүртгэл → Мэдэгдэл идэвхжүүлэх
+- [ ] `/management/settings` → *Товлосон ажил* сүүлийн 5 минутад ажилласан
+
+## 10. Асуудал шийдэх
+
+| Шинж | Шийдэл |
+|---|---|
+| 403 `unable to read htaccess file` | Document Root буруу. `$HOME/enp.mn` байх ёстой |
+| Passenger / «application startup error» | Application Manager-аас `enp.mn` бүртгэлийг устгана (1-р хэсэг) |
+| Хуучин түр хуудас хэвээр | Deploy хийгээгүй, эсвэл өөр салбар сонгосон. Ctrl+F5 |
+| Бүх хуудас 500 | cPanel → **Errors**. `Options not allowed here` бол `php-app/deploy/public/.htaccess`-ийн `Options` мөрийг устгаж дахин build/deploy |
+| «Серверийн тохиргоо дутуу байна» | `$HOME/enp-private/backend` алга — deploy логоо үзнэ |
+| API 500 | `enp-private/backend/storage/logs/php-error.log`; ихэвчлэн `.env`-ийн `DATABASE_URL` эсвэл сангийн эрх |
+| AutoSSL амжилтгүй | `/.well-known/`-ийг апп хаадаггүй. DNS A бичлэг хостинг руу заасан эсэхийг Datacom-оор шалгуулна |
+| Deploy амжилтгүй | `$HOME/.cpanel/logs/vc_…_git_deploy.log` → `[deploy] АЛДАА:` мөр |
+
+## Нөөц арга: ZIP
+
+Git ажиллахгүй бол `php-app/release/enp-php-production.zip` (`npm run package:cpanel` үүсгэнэ)-ийг `$HOME`-д
+задалж, `public/`-ийн агуулгыг `$HOME/enp.mn`, `private/backend`-ийг `$HOME/enp-private/backend` руу хуулна.
+`.env`-ийн байршил ижил. Хуучин Node.js хувилбарын заавар: [CPANEL_NODE_DEPLOYMENT_MN.md](CPANEL_NODE_DEPLOYMENT_MN.md).

@@ -14,6 +14,7 @@ export default defineConfig({
   resolve: { alias: { "@": path.resolve(__dirname, "src") } },
   test: {
     environment: "node",
+    include: ["tests/**/*.test.ts"], // php-app/frontend has its own test setup
     globalSetup: ["./tests/global-setup.ts"],
     env: {
       DATABASE_URL: testUrl,

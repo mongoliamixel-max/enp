@@ -1,0 +1,1 @@
+function s(t,r,n,e){const i=parseInt(t??"",10);return Number.isFinite(i)?Math.min(e,Math.max(n,i)):r}function a(t){if(!t)return[];try{const r=JSON.parse(t);return Array.isArray(r)?r.filter(n=>typeof n=="string"):[]}catch{return[]}}export{s as i,a as j};

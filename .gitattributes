@@ -1,2 +1,8 @@
 *.sql text eol=lf
 *.prisma text eol=lf
+# Run or read by Linux on cPanel: always LF
+*.sh text eol=lf
+.cpanel.yml text eol=lf
+.htaccess text eol=lf
+# Prebuilt production files: stored byte for byte, no diffs
+cpanel/build/** -text -diff

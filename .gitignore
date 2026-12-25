@@ -28,3 +28,10 @@ ui-check-output/
 
 # PHP migration build output (production ZIP, staging)
 php-app/release/
+
+# Production build installed by .cpanel.yml — committed on purpose (its log/storage
+# placeholders and vendor files would otherwise match the rules above)
+!/cpanel/build/**
+# …but a real .env never, wherever it is
+.env
+**/.env

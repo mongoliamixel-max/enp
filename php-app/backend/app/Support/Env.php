@@ -9,9 +9,13 @@ namespace App\Support;
  * public web root) and the process environment; the process environment wins.
  *
  * Location of the .env file, in order:
- *   1. MIXEL_ENV_FILE (absolute path)
- *   2. <private root>/.env   (private root = parent of backend/)
- *   3. <backend>/.env        (local development)
+ *   1. MIXEL_ENV_FILE (absolute path in the process environment)
+ *   2. the file named in <private root>/env-path — written by cpanel/deploy.sh,
+ *      normally $HOME/repositories/enp/.env
+ *   3. $HOME/repositories/enp/.env  (cPanel Git repository, git-ignored)
+ *   4. $HOME/enp-private/.env       (<private root>/.env)
+ *   5. <backend>/.env               (local development)
+ * The web entry point and the cron scripts share this lookup.
  *
  * Variable names are the same as in the Next.js application (.env.example).
  */
@@ -24,15 +28,8 @@ final class Env
     public static function load(?string $file = null): void
     {
         self::$vars = [];
-        $backend = dirname(__DIR__, 2);
-        $candidates = array_filter([
-            $file,
-            getenv('MIXEL_ENV_FILE') ?: null,
-            dirname($backend) . DIRECTORY_SEPARATOR . '.env',
-            $backend . DIRECTORY_SEPARATOR . '.env',
-        ]);
-        foreach ($candidates as $path) {
-            if (is_file($path) && is_readable($path)) {
+        foreach (array_filter([$file, ...self::candidates()]) as $path) {
+            if (@is_file($path) && @is_readable($path)) {
                 self::$vars = self::parse((string) file_get_contents($path));
                 break;
             }
@@ -40,11 +37,30 @@ final class Env
         self::$loaded = true;
     }
 
+    /** @return list<string> possible .env locations, most specific first */
+    public static function candidates(?string $backend = null): array
+    {
+        $backend ??= dirname(__DIR__, 2);
+        $private = dirname($backend);
+        $pointer = @is_file("$private/env-path") ? trim((string) @file_get_contents("$private/env-path")) : '';
+        return array_values(array_filter([
+            getenv('MIXEL_ENV_FILE') ?: null,
+            $pointer !== '' ? $pointer : null,
+            dirname($private) . '/repositories/enp/.env',
+            "$private/.env",
+            "$backend/.env",
+        ]));
+    }
+
     /** Minimal dotenv parser: KEY=value, quotes, inline comments after unquoted values. */
     public static function parse(string $text): array
     {
         $out = [];
-        foreach (preg_split('/\R/', $text) ?: [] as $line) {
+        if (str_starts_with($text, "\xEF\xBB\xBF")) {
+            $text = substr($text, 3); // UTF-8 BOM (Windows editors)
+        }
+        // Not \R: in byte mode it also matches 0x85, the second byte of Cyrillic "х".
+        foreach (preg_split('/\r\n|\n|\r/', $text) ?: [] as $line) {
             $line = trim($line);
             if ($line === '' || str_starts_with($line, '#')) {
                 continue;
@@ -74,7 +90,8 @@ final class Env
                     $value = rtrim(substr($value, 0, $hash));
                 }
             }
-            $out[$key] = $value;
+            // Next.js expanded $VAR, so a literal dollar sign was written as \$ there.
+            $out[$key] = str_replace('\\$', '$', $value);
         }
         return $out;
     }
@@ -122,9 +139,17 @@ final class Env
         }
     }
 
+    /**
+     * The Next.js server always ran with NODE_ENV=production, so its .env may not
+     * contain APP_ENV. Without it, a public https:// APP_URL means production.
+     */
     public static function isProduction(): bool
     {
-        return in_array(self::get('APP_ENV', 'development'), ['production', 'prod'], true);
+        $env = self::get('APP_ENV') ?? self::get('NODE_ENV');
+        if ($env !== null) {
+            return in_array(strtolower($env), ['production', 'prod'], true);
+        }
+        return str_starts_with(self::appUrl(), 'https://');
     }
 
     /** Seeded demo accounts are hidden from selectors unless SHOW_TEST_ACCOUNTS=true outside production. */

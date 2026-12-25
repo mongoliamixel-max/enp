@@ -137,7 +137,7 @@ export default function SettingsPage() {
             <SectionTitle>Товлосон ажил (cron)</SectionTitle>
             <Card className="space-y-3 p-4 text-[15px]">
               <p>
-                Сервер дээр cron <b>5 минут тутам</b> <code className="rounded bg-muted px-1.5 py-0.5 text-sm">php backend/cron/jobs.php</code> ажиллуулна (заавар: docs/CPANEL_PHP_DEPLOYMENT_MN.md). Нэг зэрэг хоёр удаа ажиллахгүй (өгөгдлийн сангийн түгжээ).
+                Сервер дээр cron <b>5 минут тутам</b> <code className="rounded bg-muted px-1.5 py-0.5 text-sm">php backend/cron/jobs.php</code> ажиллуулна (заавар: docs/CPANEL_DEPLOYMENT_MN.md). Нэг зэрэг хоёр удаа ажиллахгүй (өгөгдлийн сангийн түгжээ).
               </p>
               <p className="text-muted-foreground">Апп доторх scheduler: унтраалттай (cron ашиглана) · Хаяг: {appUrl}</p>
               <div className="flex flex-wrap gap-2">

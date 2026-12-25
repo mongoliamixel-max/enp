@@ -1,0 +1,7 @@
+# Private application directory — must NOT be web-accessible.
+# (Safety net in case it is ever placed under the document root.)
+Require all denied
+<IfModule !mod_authz_core.c>
+  Deny from all
+</IfModule>
+Options -Indexes

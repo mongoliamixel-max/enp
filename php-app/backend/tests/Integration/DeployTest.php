@@ -26,8 +26,8 @@ final class DeployTest extends DbTestCase
         $this->assertStringContainsString('RewriteRule ^api(/.*)?$ api/index.php [L,QSA]', $h);
         $this->assertStringContainsString('RewriteRule ^n/[^/]+/?$ api/index.php [L,QSA]', $h);
         $this->assertMatchesRegularExpression('/!-f\s+RewriteCond %\{REQUEST_FILENAME\} !-d\s+RewriteRule \^ index\.html \[L\]/', $h, 'SPA fallback');
-        $this->assertStringContainsString('(^|/)\.(?!well-known/)', $h, 'dotfiles denied');
-        $this->assertStringContainsString('^error_log$', $h);
+        $this->assertStringContainsString('RewriteRule (^|/)\. - [F,L]', $h, 'dotfiles denied');
+        $this->assertStringContainsString('^error_log|', $h);
         $this->assertStringContainsString("frame-ancestors 'none'", $h);
         $this->assertStringContainsString('Service-Worker-Allowed', $h);
         // directives that are invalid in .htaccess and would cause HTTP 500

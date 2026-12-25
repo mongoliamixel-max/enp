@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "preview": "vite preview",
-    "package:cpanel": "node scripts/package-cpanel.mjs"
+    "package:cpanel": "node scripts/package-cpanel.mjs",
+    "check:cpanel": "node scripts/source-hash.mjs"
   },
   "dependencies": {
     "exceljs": "^4.4.0",

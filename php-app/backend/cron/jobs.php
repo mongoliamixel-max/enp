@@ -18,7 +18,7 @@ declare(strict_types=1);
  *   - CLI only (refuses any web SAPI).
  *   - One run at a time: the "scheduler" row in job_locks (shared with the old
  *     Node runner, so the two can never run concurrently — but disable the old
- *     cron anyway, see docs/CPANEL_PHP_DEPLOYMENT_MN.md).
+ *     cron anyway, see docs/CPANEL_DEPLOYMENT_MN.md).
  *   - Bounded: each step does a limited amount of work; no infinite loop.
  *   - CRON_ENABLED=false in .env turns the runner off without editing cron.
  */

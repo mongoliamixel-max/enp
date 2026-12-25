@@ -10,7 +10,7 @@ declare(strict_types=1);
  * Private directory location, in order:
  *   1. MIXEL_PRIVATE_DIR (absolute path, e.g. set with SetEnv in .htaccess)
  *   2. ../../private/backend  (cPanel layout: public_html/api/index.php + ~/enp-private)
- *      — see docs/CPANEL_PHP_DEPLOYMENT_MN.md
+ *      — see docs/CPANEL_DEPLOYMENT_MN.md
  *   3. ..  (local development: php-app/backend/public/index.php)
  */
 

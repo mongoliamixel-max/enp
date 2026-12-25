@@ -7,7 +7,7 @@ declare(strict_types=1);
  * https://enp.mn/enp-check.php
  *
  * Зөвхөн PHP хувилбар болон өргөтгөл байгаа эсэхийг (тийм/үгүй) харуулна.
- * .env-ийг уншихгүй, өгөгдлийн санд холбогдохгүй, phpinfo(), орчны хувьсагч,
+ * .env-ийн агуулгыг уншихгүй (зөвхөн байгаа эсэх), өгөгдлийн санд холбогдохгүй, phpinfo(), орчны хувьсагч,
  * нууц үг, түлхүүр, серверийн зам хэзээ ч харуулахгүй.
  * Бүрэн шалгалт (DB, migration, тохиргоо): cron-оор `php .../cron/jobs.php --check`.
  */
@@ -29,7 +29,19 @@ foreach ($optional as $e) {
 $private = getenv('MIXEL_PRIVATE_DIR') ?: dirname(__DIR__) . '/enp-private/backend';
 $rows[] = ['Хувийн хавтас (enp-private/backend) олдсон', is_file($private . '/bootstrap.php'), true];
 $rows[] = ['vendor/ (Composer сангууд) олдсон', is_file($private . '/vendor/autoload.php'), true];
-$rows[] = ['.env хувийн хавтаст байна', is_file(dirname($private) . '/.env'), true];
+// Same places as App\Support\Env::candidates(); only "found / not found" is shown.
+$home = dirname($private, 2);
+$pointer = is_file(dirname($private) . '/env-path') ? trim((string) file(dirname($private) . '/env-path')[0]) : '';
+$env = '';
+foreach (array_filter([getenv('MIXEL_ENV_FILE') ?: '', $pointer, $home . '/repositories/enp/.env', dirname($private) . '/.env']) as $e) {
+    if (is_file($e)) {
+        $env = $e;
+        break;
+    }
+}
+$rows[] = ['.env файл олдсон (repositories/enp/.env эсвэл enp-private/.env)', $env !== '', true];
+$rows[] = ['.env файлыг PHP уншиж чадна', $env !== '' && is_readable($env), true];
+$rows[] = ['.env-ийн эрх 600 (бусад хэрэглэгч уншихгүй)', $env !== '' && (fileperms($env) & 077) === 0, false];
 $rows[] = ['.env нийтийн хавтаст БАЙХГҮЙ', !is_file(__DIR__ . '/.env'), true];
 $rows[] = ['storage/ бичигдэх эрхтэй', is_dir($private . '/storage') && is_writable($private . '/storage'), true];
 $rows[] = ['api/index.php байна', is_file(__DIR__ . '/api/index.php'), true];

@@ -22,7 +22,7 @@
 | 14. Cron | ✅ `Jobs/Scheduler` + `cron/jobs.php` (CLI-only guard, `--dry-run`, `--check`, `CRON_ENABLED=false`, lock, хугацааны хязгаар, давталтгүй) + `cron/.htaccess` |
 | 15. Тест | ✅ PHPUnit 92/960, vitest 14, tsc, build; багцын smoke test; `docs/php-migration-test-plan.md` |
 | 16. Багцлах | ✅ `npm run package:cpanel` → `php-app/release/enp-php-production.zip` (public/ + private/, vendor --no-dev, check-platform-reqs PHP 8.3, нууц/PEM/dev/SQL шалгалт), `deploy/public/.htaccess`, `enp-check.php`, `Support/Compat` + `cron --check` |
-| 17. Баримт | ✅ `docs/CPANEL_PHP_DEPLOYMENT_MN.md` (27 сэдэв + cron), `php-app/deploy/private/.env.example` |
+| 17. Баримт | ✅ `docs/CPANEL_DEPLOYMENT_MN.md` (27 сэдэв + cron), `php-app/deploy/private/.env.example` |
 
 ## Орчин
 
@@ -53,11 +53,20 @@ cd php-app/backend && php vendor/bin/phpunit
 
 - PHP `trim()` NUL тэмдэгтийг арилгадаг тул `safeAppPath("/tasks\0")` нэвтэрч байсан → зөвхөн хоосон зай trim хийдэг болгосон (тестээр илэрсэн).
 
+## cPanel Git байршуулалт (2026-12-25)
+
+- `.cpanel.yml` → `cpanel/deploy.sh`: `cpanel/build` (Git-д орсон бэлэн build) → `$HOME/enp.mn` + `$HOME/enp-private`.
+- `.env`: `$HOME/repositories/enp/.env` (нөөц: `enp-private/.env`); deploy хөндөхгүй.
+- Build: `php-app/frontend` → `npm run package:cpanel`, шалгах `npm run check:cpanel`; туршилт `bash cpanel/test-deploy.sh`.
+- Заавар: `docs/CPANEL_DEPLOYMENT_MN.md` (хуучин Node: `CPANEL_NODE_DEPLOYMENT_MN.md`).
+- Засварласан: `.env`-ийн «х» үсэгтэй мөр таслагддаг байсан; APP_ENV-гүй `.env` development гэж үздэг байсан;
+  `/assets/`-ийн байхгүй файл HTML буцааж 1 жил кэшлэгддэг байсан; `/.well-known/` HTTPS руу чиглүүлэгддэг байсан.
+- Тест: PHPUnit 98/1004, frontend vitest 14, эх Next.js vitest 191, deploy туршилт 21.
+
 ## Дараагийн яг алхам
 
-Хөгжүүлэлтийн бүх шат (1–17) дууссан. Үлдсэн нь **production дээр админы гараар хийх** алхмууд:
-`docs/CPANEL_PHP_DEPLOYMENT_MN.md` → Хавсралт Б (checklist). Тэр шалгалт дуусах хүртэл
-«production-д бэлэн» гэж үзэхгүй (бодит Apache .htaccess, CLI PHP зам, бодит Timely/BTGT/push).
+`php-migration` салбарыг push хийх (хэрэглэгчийн зөвшөөрлөөр) → cPanel дээр салбар сонгох → deploy →
+заавар 9-р хэсгийн шалгалт. Бодит Apache/LiteSpeed, Timely, BTGT, push дээр шалгаагүй.
 
 ## Шийдвэр хүлээж буй
 

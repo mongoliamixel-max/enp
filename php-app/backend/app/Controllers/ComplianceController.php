@@ -31,7 +31,7 @@ final class ComplianceController
     private static function requireTables(): void
     {
         if (Migrations::pending()) {
-            throw new HttpError('Ирцийн хяналтын хүснэгт үүсээгүй байна. backend/cron/migrate.php-г ажиллуулна уу (CPANEL_PHP_DEPLOYMENT_MN.md).', 409, 'MIGRATION_PENDING');
+            throw new HttpError('Ирцийн хяналтын хүснэгт үүсээгүй байна. backend/cron/migrate.php-г ажиллуулна уу (CPANEL_DEPLOYMENT_MN.md).', 409, 'MIGRATION_PENDING');
         }
     }
 

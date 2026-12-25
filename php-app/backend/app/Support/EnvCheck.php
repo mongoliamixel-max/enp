@@ -40,6 +40,9 @@ final class EnvCheck
             $err('Production орчинд APP_URL нь https:// хаяг байх ёстой');
         }
         $t = TimelyConfig::env();
+        if ($prod && $t['mock']) {
+            $out[] = ['level' => 'warn', 'message' => 'Timely ТУРШИЛТЫН (mock) горимд байна: TIMELY_API_KEY-г бөглөж, TIMELY_MOCK=false болгоно уу'];
+        }
         if ($t['apiKey'] !== '' && !str_starts_with($t['apiKey'], 'timely_sk_')) {
             $out[] = ['level' => 'warn', 'message' => 'TIMELY_API_KEY нь timely_sk_ угтвартай байх ёстой'];
         }

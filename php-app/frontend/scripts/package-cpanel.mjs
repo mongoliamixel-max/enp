@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 // npm run package:cpanel
-// Builds enp-php-production.zip for Datacom WebHost Pro (cPanel, no Node/SSH):
-//   public/   → document root (/home/mixel/Notification): compiled React, icons,
-//               manifest, sw.js, .htaccess, api/index.php, enp-check.php
-//   private/  → /home/mixel/enp-private: backend (app, routes, cron, SQL
+// Builds the production application for Datacom WebHost Pro (cPanel, no Node/SSH):
+//   cpanel/build/                       committed to Git; .cpanel.yml installs it
+//   php-app/release/enp-php-production.zip   the same files for a manual upload
+// Contents:
+//   public/   → document root ($HOME/enp.mn): compiled React, icons, manifest,
+//               sw.js, .htaccess, api/index.php, enp-check.php
+//   private/  → $HOME/enp-private: backend (app, routes, cron, SQL
 //               migrations, production vendor/), .env.example, docs
 // Refuses to finish if the package would contain a real .env, credentials,
 // secret values from the local .env files, dev dependencies, node_modules,
@@ -15,6 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
+import { sourceHash } from "./source-hash.mjs";
 
 const args = new Set(process.argv.slice(2));
 const FRONT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -25,6 +29,7 @@ const DEPLOY = path.join(APP, "deploy");
 const OUT_DIR = path.join(APP, "release");
 const STAGE = path.join(OUT_DIR, "stage");
 const ZIP = path.join(OUT_DIR, "enp-php-production.zip");
+const GIT_BUILD = path.join(ROOT, "cpanel", "build");
 
 const step = (m) => console.log(`\n▶ ${m}`);
 const fail = (m) => {
@@ -92,20 +97,23 @@ for (const m of ["20261223120000_btgt_sales", "20261224120000_pwa_push_inbox"]) 
 }
 copy(path.join(DEPLOY, "private", ".htaccess"), path.join(PRIV, ".htaccess"));
 copy(path.join(DEPLOY, "private", ".env.example"), path.join(PRIV, ".env.example"));
-const guide = path.join(ROOT, "docs", "CPANEL_PHP_DEPLOYMENT_MN.md");
-if (fs.existsSync(guide)) copy(guide, path.join(PRIV, "docs", "CPANEL_PHP_DEPLOYMENT_MN.md"));
-else console.warn("  анхааруулга: docs/CPANEL_PHP_DEPLOYMENT_MN.md алга");
+copy(path.join(ROOT, "docs", "CPANEL_DEPLOYMENT_MN.md"), path.join(PRIV, "docs", "CPANEL_DEPLOYMENT_MN.md"));
 
 // ---------------------------------------------------------------- 3. composer --no-dev
 step("Composer production сангууд (--no-dev)");
 const phpBin = process.env.PHP_BIN || execFileSync("php", ["-r", "echo PHP_BINARY;"], { encoding: "utf8" }).trim();
 const phar = process.env.COMPOSER_PHAR || path.join(path.dirname(phpBin), "composer.phar");
 if (!fs.existsSync(phar)) fail("composer.phar олдсонгүй (COMPOSER_PHAR=... тохируулна уу)");
-const composer = (...a) => execFileSync(phpBin, [phar, ...a, `--working-dir=${PB}`, "--no-interaction", "--ansi"], { stdio: "inherit" });
+const composer = (...a) => execFileSync(phpBin, [phar, ...a, `--working-dir=${PB}`, "--no-interaction", "--ansi"], {
+    stdio: "inherit",
+    env: { ...process.env, COMPOSER_ROOT_VERSION: "2.0.0" }, // no Git commit id inside vendor/: identical input → identical build
+  });
 composer("install", "--no-dev", "--optimize-autoloader", "--no-progress", "--prefer-dist");
 step("PHP 8.3 платформын шаардлага (нуулгүйгээр)");
 composer("check-platform-reqs", "--no-dev");
 fs.rmSync(path.join(PB, "composer.phar"), { force: true });
+// Git control files of the libraries would change how this repository stores the build.
+for (const f of walk(PB)) if (/(^|\/)\.git(ignore|attributes|keep)$/.test(f) && f.startsWith("vendor/")) fs.rmSync(path.join(PB, f));
 
 // ---------------------------------------------------------------- 4. safety scan
 step("Аюулгүй байдлын шалгалт");
@@ -230,6 +238,13 @@ fs.writeFileSync(ZIP, Buffer.concat([...locals, ...centrals, end]));
 const sha = crypto.createHash("sha256").update(fs.readFileSync(ZIP)).digest("hex");
 fs.writeFileSync(path.join(OUT_DIR, "enp-php-production.files.txt"), files.join("\n") + "\n");
 fs.writeFileSync(path.join(OUT_DIR, "enp-php-production.sha256"), `${sha}  enp-php-production.zip\n`);
+
+// ---------------------------------------------------------------- 6. committed build for .cpanel.yml
+step("cpanel/build шинэчилж байна");
+fs.rmSync(GIT_BUILD, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+copy(STAGE, GIT_BUILD);
+fs.writeFileSync(path.join(GIT_BUILD, "files.txt"), files.filter((f) => f.startsWith("public/")).map((f) => f.slice(7)).join("\n") + "\n");
+fs.writeFileSync(path.join(GIT_BUILD, "source.sha256"), sourceHash() + "\n");
 if (!args.has("--keep-stage")) fs.rmSync(STAGE, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
 
 const size = (fs.statSync(ZIP).size / 1024 / 1024).toFixed(2);

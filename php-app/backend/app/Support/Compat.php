@@ -35,7 +35,7 @@ final class Compat
         }
         $storage = dirname(__DIR__, 2) . '/storage';
         $out[] = ['name' => 'storage/ бичигдэх эрхтэй', 'ok' => is_dir($storage) && is_writable($storage), 'required' => true];
-        $out[] = ['name' => '.env файл олдсон', 'ok' => Env::get('APP_SECRET') !== null || Env::get('DATABASE_URL') !== null, 'required' => true];
+        $out[] = ['name' => '.env файл олдсон', 'ok' => Env::get('APP_SECRET') !== null || Env::get('DATABASE_URL') !== null || Env::get('DB_DATABASE') !== null, 'required' => true];
         if ($withDb) {
             $ok = false;
             try {
