@@ -1,2 +1,4 @@
 Require all denied
-Deny from all
+<IfModule !mod_authz_core.c>
+  Deny from all
+</IfModule>

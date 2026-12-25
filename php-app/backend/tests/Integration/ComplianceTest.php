@@ -85,6 +85,11 @@ final class ComplianceTest extends DbTestCase
         $this->assertSame('A:VIOLATION', implode(',', array_map(fn ($r) => $r['rule'] . ':' . $r['status'], Compliance::classifyDay($s, '2026-12-23', ['clockIn' => null, 'clockOut' => null, 'requests' => 'none'], false, Clock::ub(2026, 12, 23, 12, 0), []))));
         $this->assertSame([], Compliance::classifyDay($s, '2026-12-26', null, false, $now, []));
         $this->assertSame([], Compliance::classifyDay($s, '2026-12-23', null, false, $now, ['2026-12-23']));
+        // Saturday schedule: Saturday is a workday only when the schedule lists it
+        $sat = ['weekdays' => '1,2,3,4,5,6'] + $s;
+        $satNow = Clock::ub(2026, 12, 26, 23, 0);
+        $this->assertSame('C:VIOLATION', implode(',', array_map(fn ($r) => $r['rule'] . ':' . $r['status'], Compliance::classifyDay($sat, '2026-12-26', ['clockIn' => null, 'clockOut' => null, 'requests' => 'none'], false, $satNow, []))));
+        $this->assertSame([], Compliance::classifyDay($s, '2026-12-26', ['clockIn' => null, 'clockOut' => null, 'requests' => 'none'], false, $satNow, []));
         // night shift: a missing check-out is never confirmed
         $night = ['startTime' => '22:00', 'endTime' => '06:00'] + $s;
         $rows = Compliance::classifyDay($night, '2026-12-22', ['clockIn' => '22:00', 'clockOut' => null, 'requests' => 'none'], false, Clock::ub(2026, 12, 23, 12, 0), []);

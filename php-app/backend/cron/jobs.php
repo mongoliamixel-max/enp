@@ -24,13 +24,19 @@ declare(strict_types=1);
  */
 
 if (PHP_SAPI !== 'cli' && PHP_SAPI !== 'phpdbg') {
-    http_response_code(404);
-    exit;
+    if (isset($_SERVER['REQUEST_METHOD'])) { // a web request: never runnable from a URL
+        http_response_code(404);
+        exit;
+    }
+    // Started by cron with a CGI binary: say so instead of failing silently.
+    echo 'АЛДАА: PHP CLI шаардлагатай (одоо ' . PHP_SAPI . '). Cron-д /opt/cpanel/ea-php83/root/usr/bin/php ашиглана уу.' . PHP_EOL;
+    exit(3);
 }
 
 require dirname(__DIR__) . '/bootstrap.php';
 
 use App\Jobs\Scheduler;
+use App\Support\Compat;
 use App\Support\Env;
 use App\Support\EnvCheck;
 
@@ -42,10 +48,17 @@ if (in_array('--help', $args, true) || in_array('-h', $args, true)) {
 $stamp = gmdate('Y-m-d\TH:i:s\Z');
 
 if (in_array('--check', $args, true)) {
+    // Hosting compatibility (names and yes/no only) + configuration problems (names only, never values).
+    $compat = Compat::report();
+    fwrite(STDOUT, "[$stamp] Хостингийн нийцэл:\n");
+    foreach ($compat as $c) {
+        fwrite(STDOUT, ' ' . ($c['ok'] ? '[OK]  ' : ($c['required'] ? '[ДУТУУ]' : '[-]   ')) . ' ' . $c['name'] . "\n");
+    }
     $issues = EnvCheck::issues();
     $lines = array_map(fn ($i) => ($i['level'] === 'error' ? 'АЛДАА' : 'анхааруулга') . ': ' . $i['message'], $issues);
-    fwrite(STDOUT, $issues ? "[$stamp] Тохиргооны асуудал:\n - " . implode("\n - ", $lines) . "\n" : "[$stamp] Тохиргоо хэвийн.\n");
-    exit(array_filter($issues, fn ($i) => $i['level'] === 'error') ? 1 : 0);
+    fwrite(STDOUT, $issues ? "Тохиргооны асуудал:\n - " . implode("\n - ", $lines) . "\n" : "Тохиргоо хэвийн.\n");
+    $failed = array_filter($compat, fn ($c) => $c['required'] && !$c['ok']) || array_filter($issues, fn ($i) => $i['level'] === 'error');
+    exit($failed ? 1 : 0);
 }
 
 if (!Env::bool('CRON_ENABLED', true)) {

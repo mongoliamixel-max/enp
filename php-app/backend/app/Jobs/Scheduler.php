@@ -66,7 +66,7 @@ final class Scheduler
         } catch (\Throwable $e) {
             $steps[$name] = ['error' => mb_substr($e->getMessage(), 0, 300)];
             $errors[] = $name;
-            error_log("[jobs] $name: " . $e->getMessage());
+            error_log("[jobs] $name: " . \App\Support\Redact::text($e->getMessage()));
         }
     }
 

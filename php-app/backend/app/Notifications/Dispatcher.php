@@ -278,7 +278,7 @@ final class Dispatcher
         try {
             self::run();
         } catch (\Throwable $e) {
-            error_log('[outbox] ' . $e->getMessage());
+            error_log('[outbox] ' . \App\Support\Redact::text($e->getMessage()));
         }
     }
 }

@@ -42,6 +42,9 @@ describe("PWA суулгах боломж", () => {
     expect(sw).toMatch(/isStaticAsset\(url\)[\s\S]*caches\.open\(VERSION\)\.then\(\(c\) => c\.put/);
     expect(sw.match(/c\.put\(/g)?.length).toBe(1);
     expect(sw).not.toMatch(/\/api\//);
+    // Vite-ийн hash-тай build файлууд /assets/ дор (Next.js-ийн /_next/static/ биш)
+    expect(sw).toContain(`url.pathname.startsWith("/assets/")`);
+    expect(sw).not.toContain("/_next/");
     expect(sw).toMatch(/DEV[\s\S]*return;/);
     expect(fs.existsSync(pub("offline.html"))).toBe(true);
   });

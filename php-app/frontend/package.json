@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "package:cpanel": "node scripts/package-cpanel.mjs"
   },
   "dependencies": {
     "exceljs": "^4.4.0",

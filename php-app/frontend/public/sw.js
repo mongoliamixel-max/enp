@@ -5,7 +5,7 @@
 // Also handles Web Push: shows the notification and, on tap, opens the
 // notification-specific page (/n/<id>, validated by the server) — never an
 // external URL and never an automatic approve/complete/delete.
-const VERSION = "mixel-static-v2";
+const VERSION = "mixel-static-v3";
 const PRECACHE = ["/offline.html", "/brand/mixel-logo.png", "/icons/icon-192.png", "/icons/icon-512.png"];
 // Registered as /sw.js?dev=1 by `next dev`: no caching there (dev chunks change).
 const DEV = new URL(self.location.href).searchParams.get("dev") === "1";
@@ -23,7 +23,7 @@ self.addEventListener("activate", (event) => {
 function isStaticAsset(url) {
   return (
     url.origin === self.location.origin &&
-    (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/") || url.pathname.startsWith("/brand/"))
+    (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/icons/") || url.pathname.startsWith("/brand/"))
   );
 }
 

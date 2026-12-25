@@ -124,7 +124,7 @@ final class TimelyController
         try {
             $preview = SyncPreview::run();
         } catch (\Throwable $e) {
-            error_log('[sync-preview] ' . $e->getMessage());
+            error_log('[sync-preview] ' . \App\Support\Redact::text($e->getMessage()));
             throw new HttpError('Шалгах үед алдаа гарлаа. Дахин оролдоно уу.');
         }
         Audit::log(self::actor($req)->id, 'EMPLOYEE_SYNC_PREVIEW', 'INTEGRATION', 'TIMELY', ['ok' => $preview['ok'], 'fetched' => $preview['fetched'], 'invalid' => $preview['invalid']]);

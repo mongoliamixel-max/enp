@@ -20,9 +20,9 @@
 | 12. Notification Center | ✅ PHP API + React: Center, New, Edit, Rules, Devices, History |
 | 13. Web Push | ✅ PHP (`WebPush`, `PushController`, endpoint allowlist, 404/410 цуцлах) |
 | 14. Cron | ✅ `Jobs/Scheduler` + `cron/jobs.php` (CLI-only guard, `--dry-run`, `--check`, `CRON_ENABLED=false`, lock, хугацааны хязгаар, давталтгүй) + `cron/.htaccess` |
-| 15. Тест | 🟡 PHPUnit 87/854, vitest 14, tsc, build ✅ |
-| 16. Багцлах | ⬜ |
-| 17. Баримт | ⬜ |
+| 15. Тест | ✅ PHPUnit 92/960, vitest 14, tsc, build; багцын smoke test; `docs/php-migration-test-plan.md` |
+| 16. Багцлах | ✅ `npm run package:cpanel` → `php-app/release/enp-php-production.zip` (public/ + private/, vendor --no-dev, check-platform-reqs PHP 8.3, нууц/PEM/dev/SQL шалгалт), `deploy/public/.htaccess`, `enp-check.php`, `Support/Compat` + `cron --check` |
+| 17. Баримт | ✅ `docs/CPANEL_PHP_DEPLOYMENT_MN.md` (27 сэдэв + cron), `php-app/deploy/private/.env.example` |
 
 ## Орчин
 
@@ -40,7 +40,7 @@ export TEST_DATABASE_URL="$(node -e "require('dotenv').config({quiet:true});cons
 cd php-app/backend && php vendor/bin/phpunit
 ```
 
-Сүүлийн үр дүн: **87 тест, 854 assertion — бүгд амжилттай** (+ PagesApiTest 3, ComplianceTest 6). Frontend: `npx tsc --noEmit`, `npx vitest run` (14), `npm run build` амжилттай. BTGT/Timely тестүүд зөвхөн fixture/MOCK — бодит хүсэлт илгээхгүй.
+Сүүлийн үр дүн: **92 тест, 960 assertion — бүгд амжилттай** (+ DeployTest 5). Frontend: tsc, vitest 14, build амжилттай. Timely/BTGT зөвхөн MOCK/fixture.
 
 ## Хийгдсэн файлууд (php-app/backend)
 
@@ -55,9 +55,9 @@ cd php-app/backend && php vendor/bin/phpunit
 
 ## Дараагийн яг алхам
 
-1. Шат 16: `npm run package:cpanel` → `enp-php-production.zip` (public/ + private/), production `composer install --no-dev`, нийцлийн шалгагч (нууцгүй).
-2. Шат 17: `docs/CPANEL_PHP_DEPLOYMENT_MN.md`, production `.env.example`.
-3. Эцсийн тайлан.
+Хөгжүүлэлтийн бүх шат (1–17) дууссан. Үлдсэн нь **production дээр админы гараар хийх** алхмууд:
+`docs/CPANEL_PHP_DEPLOYMENT_MN.md` → Хавсралт Б (checklist). Тэр шалгалт дуусах хүртэл
+«production-д бэлэн» гэж үзэхгүй (бодит Apache .htaccess, CLI PHP зам, бодит Timely/BTGT/push).
 
 ## Шийдвэр хүлээж буй
 
@@ -67,3 +67,6 @@ cd php-app/backend && php vendor/bin/phpunit
 
 - IDE дээр `.env.example`-ийн хадгалаагүй/хуучин хувилбарт жинхэнэ мэт түлхүүр харагдсан. Диск болон git түүхэнд **байхгүй** (шалгасан). Тэр буферийг хадгалахгүй байх.
 - Checkpoint commit-ууд `php-migration` салбарт (push хийхгүй).
+- Олдсон, засварласан (шат 15–17): service worker `/_next/static/` → `/assets/` (v3 кэш); `.htaccess`-д хүчингүй `ServerSignature` (500 үүсгэх байсан); PHP error_log нийтийн хавтаст бичигдэх эрсдэл → `storage/logs`; cron-ийг CGI PHP-ээр ажиллуулбал чимээгүй гарах байсан → тайлбартай exit 3; лог дахь мессежийг redact.
+- Rule I (цагийн тайлан хаалт) хэсэгчлэн, F/G/H Timely API-д өгөгдөлгүй тул «боломжгүй».
+- exceljs chunk ~940 kB (lazy, зөвхөн экспорт үед ачаална).

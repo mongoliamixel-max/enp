@@ -25,3 +25,6 @@ logs/
 .env.test
 ui-check-output/
 .next-check/
+
+# PHP migration build output (production ZIP, staging)
+php-app/release/

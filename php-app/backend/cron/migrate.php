@@ -12,8 +12,13 @@ declare(strict_types=1);
  */
 
 if (PHP_SAPI !== 'cli' && PHP_SAPI !== 'phpdbg') {
-    http_response_code(404);
-    exit;
+    if (isset($_SERVER['REQUEST_METHOD'])) { // a web request: never runnable from a URL
+        http_response_code(404);
+        exit;
+    }
+    // Started by cron with a CGI binary: say so instead of failing silently.
+    echo 'АЛДАА: PHP CLI шаардлагатай (одоо ' . PHP_SAPI . '). Cron-д /opt/cpanel/ea-php83/root/usr/bin/php ашиглана уу.' . PHP_EOL;
+    exit(3);
 }
 
 require dirname(__DIR__) . '/bootstrap.php';

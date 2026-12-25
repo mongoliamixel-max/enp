@@ -1,0 +1,73 @@
+# Mixel To-Do — public web root (cPanel document root, e.g. /home/mixel/Notification)
+# Contains ONLY: compiled React (index.html, assets/), icons, brand, manifest,
+# sw.js, offline.html, api/index.php and this file. App code, vendor, .env,
+# SQL, logs and cron live in the private directory (/home/mixel/enp-private).
+
+Options -Indexes -MultiViews
+DirectoryIndex index.html
+AddDefaultCharset utf-8
+AddType application/manifest+json .webmanifest
+
+# Never serve dotfiles (.env, .htaccess, .git …) except /.well-known/
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule "(^|/)\.(?!well-known/)" - [F,L]
+</IfModule>
+<FilesMatch "(?i)(^error_log$|\.env.*|composer\.(json|lock)|\.sql|\.log|\.bak|\.ini|\.sh|\.md|\.zip|\.pem|\.key)$">
+  Require all denied
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # Force HTTPS (Web Push, PWA install and secure cookies need it)
+  RewriteCond %{HTTPS} !=on
+  RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+  RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1)(:\d+)?$
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+  # Old admin paths (same as next.config.ts)
+  RewriteRule ^admin(/.*)?$ /management [R=301,L]
+
+  # API and notification deep links → the single PHP entry point
+  RewriteRule ^api/index\.php$ - [L]
+  RewriteRule ^api(/.*)?$ api/index.php [L,QSA]
+  RewriteRule ^n/[^/]+/?$ api/index.php [L,QSA]
+
+  # Any other PHP file is not part of the app
+  RewriteCond %{REQUEST_URI} !^/(api/index|enp-check)\.php$
+  RewriteRule \.php$ - [F,L]
+
+  # React Router: unknown paths → index.html (existing files are served directly)
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^ index.html [L]
+</IfModule>
+
+<IfModule mod_headers.c>
+  # Same security headers as the Next.js app (next.config.ts)
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+  Header always set X-Frame-Options "DENY"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+  Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" "expr=%{HTTPS} == 'on'"
+  Header always unset X-Powered-By
+  Header unset X-Powered-By
+
+  # The app shell, service worker and manifest must always be revalidated
+  <FilesMatch "^(index\.html|sw\.js|manifest\.webmanifest|offline\.html)$">
+    Header set Cache-Control "no-cache, no-store, must-revalidate"
+  </FilesMatch>
+  <Files "sw.js">
+    Header set Service-Worker-Allowed "/"
+  </Files>
+  # Hashed build files never change
+  <If "%{REQUEST_URI} =~ m#^/assets/#">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </If>
+</IfModule>
+
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/css application/javascript application/json application/manifest+json image/svg+xml
+</IfModule>
